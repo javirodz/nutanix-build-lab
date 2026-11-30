@@ -38,6 +38,8 @@
     if (l.pc && l.pc.deployed === undefined) l.pc.deployed = true;
     if (l.hardware.platform && l.hardware.storageIdx === undefined) applyPlatform(l.hardware, l.hardware.platform);
     if (!l.storage.poolName) l.storage.poolName = 'default-storage-pool';
+    if (l.storage.mode !== 'external') l.storage.mode = 'hci';
+    if (!l.storage.ext) l.storage.ext = defaultExt('pure', l.cluster.name);
     if (!l.cluster.peAuth) l.cluster.peAuth = 'Local admin only';
     if (!l.services.directoryTarget) l.services.directoryTarget = 'Prism Central only';
     nw.vmNetworks.forEach((v) => { if (!v.vs) v.vs = nw.layout === '2x2' ? 'vs1' : 'vs0'; if (nw.layout === '1x2') v.vs = 'vs0'; });
@@ -63,6 +65,19 @@
   const cores = () => lab.hardware.sockets * lab.hardware.coresPerSocket;
   const nodeRawTB = () => lab.hardware.diskCount * lab.hardware.diskSizeTB + (Number(lab.hardware.hddCount) || 0) * (Number(lab.hardware.hddSizeTB) || 0);
   const nodeDrives = () => Number(lab.hardware.diskCount) + (Number(lab.hardware.hddCount) || 0);
+  /* ---------- external storage (compute cluster) ---------- */
+  const EXT = () => window.NBL_EXT || {};
+  const isExt = () => lab.storage.mode === 'external';
+  const extV = () => EXT()[lab.storage.ext.vendor] || EXT().pure;
+  const ipIn = (subnet, host) => { const b = String(subnet || '').split('/')[0].split('.'); if (b.length !== 4) return ''; b[3] = host; return b.join('.'); };
+  const extCtx = () => { const e = lab.storage.ext; return Object.assign({}, e, { ipA: (h) => ipIn(e.subnetA, h), ipB: (h) => ipIn(e.subnetB, h) }); };
+  const nodeStorIps = (i) => { const e = lab.storage.ext; return extV().paths === 2 ? [ipIn(e.subnetA, 11 + i), ipIn(e.subnetB, 11 + i)] : [ipIn(e.subnetA, 11 + i)]; };
+  function defaultExt(vendor, clusterName) {
+    const v = (window.NBL_EXT || {})[vendor] || {};
+    return { vendor, name: (clusterName || 'NTX') + '-EXT', model: v.model || '', mgmt: '10.10.20.10', user: 'nutanix-svc', capacityTB: 100,
+      vlanA: 61, subnetA: '10.1.61.0/24', vlanB: 62, subnetB: '10.1.62.0/24', mtu: 9000,
+      realm: 'ntnx-realm', pod: 'ntnx-pod', svm: 'ntnx-svm', exportPaths: ['/vol/ntnx_data'], servicePath: '/vol/ntnx_svc' };
+  }
   /* ---------- platforms (NX node types) ---------- */
   const PLATS = () => window.NBL_PLATFORMS || [];
   const platOf = (hw) => PLATS().find((p) => p.model === hw.platform) || null;
@@ -226,10 +241,11 @@
     const ramWork = lab.vms.reduce((a, v) => a + Number(v.ramGB), 0) + (pcUp() ? Number(lab.pc.ramGB) : 0);
     const vcpuWork = lab.vms.reduce((a, v) => a + Number(v.vcpu), 0) + (pcUp() ? Number(lab.pc.vcpu) : 0);
     const haRam = (n - ft()) * (lab.hardware.ramGB - lab.cvm.ramGB);
-    const raw = n * nodeRawTB();
+    const ext = isExt();
+    const raw = ext ? Number(lab.storage.ext.capacityTB) || 0 : n * nodeRawTB();
     const rf = Number(lab.cluster.rf);
-    const reserve = ft() * nodeRawTB();
-    const usable = Math.max(0, (raw - reserve) * (1 - lab.storage.planningOverheadPct / 100) / rf);
+    const reserve = ext ? 0 : ft() * nodeRawTB();
+    const usable = ext ? raw : Math.max(0, (raw - reserve) * (1 - lab.storage.planningOverheadPct / 100) / rf);
     const prov = lab.vms.reduce((a, v) => a + Number(v.diskGB), 0) / 1000;
     return { n, ramTotal, ramCvm, ramWork, vcpuWork, haRam, raw, reserve, usable, prov, coresTotal: n * cores() };
   }
@@ -308,7 +324,8 @@
         let inner = R(nx, ny, nw, nh, 'node-box' + (down ? ' down' : ''), 3);
         inner += `<circle cx="${nx + 9}" cy="${ny + 8}" r="3" class="${down ? 'led-bad' : 'led-ok'}"/>`;
         inner += T(nx + 17, ny + 12, n.name, 't-small t-title');
-        const drives = nodeDrives(), wide = bi.u === 1 && bi.n === 1;
+        const drives = isExt() ? 0 : nodeDrives(), wide = bi.u === 1 && bi.n === 1;
+        if (isExt()) inner += T(nx + nw - 6, ny + 12, 'boot only', 't-muted t-small', 'end');
         const bw = wide ? 10 : 8, bhh = wide ? 12 : 8, sx = wide ? 13 : 10, sy = wide ? 14 : 10;
         const bx0 = wide ? nx + 105 : nx + 5, by0 = wide ? ny + 2 : ny + 15;
         const cols = Math.max(1, Math.floor(((wide ? nw - 110 : nw - 8)) / sx));
@@ -344,7 +361,7 @@
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Node type</div><div><b>${esc(hw.model)}</b></div><div class="lbl">${pl ? esc(pl.formFactor + ', ' + (pl.nodesPerBlock > 1 ? pl.nodesPerBlock + ' nodes per block' : '1 node per block')) : 'generic values'}</div></div>
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">CPU per node</div><div class="big">${hw.sockets} x ${hw.coresPerSocket}c</div><div class="lbl">${esc(hw.cpuName || '')} ${cores()} physical cores</div></div>
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Memory per node</div><div class="big">${fmt(hw.ramGB, 0)} GB</div></div>
-      <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Data drives per node</div><div class="big">${hw.diskCount} x ${hw.diskSizeTB} TB</div>${Number(hw.hddCount) ? `<div class="lbl">+ ${hw.hddCount} x ${hw.hddSizeTB} TB ${esc(hw.hddMedia || 'HDD')}</div>` : ''}<div class="lbl">${esc(hw.diskType)}, boot on ${esc(hw.bootDevice)}</div></div>
+      ${isExt() ? `<div class="card obj" data-type="extstore" data-id="ext"><div class="lbl">Data drives per node</div><div class="big">None</div><div class="lbl">Boot device only. VM data on ${esc(extV().short)} over ${esc(extV().protocol)}</div></div>` : `<div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Data drives per node</div><div class="big">${hw.diskCount} x ${hw.diskSizeTB} TB</div>${Number(hw.hddCount) ? `<div class="lbl">+ ${hw.hddCount} x ${hw.hddSizeTB} TB ${esc(hw.hddMedia || 'HDD')}</div>` : ''}<div class="lbl">${esc(hw.diskType)}, boot on ${esc(hw.bootDevice)}</div></div>`}
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">NICs per node</div><div><b>${esc(hw.dataNics)}</b></div><div class="lbl">${esc(hw.bmc)}</div></div>
       ${pl && pl.powerTypicalVA ? `<div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Rack space and power (${blocks} block${blocks === 1 ? '' : 's'})</div><div class="big">${blocks * pl.rackU}U</div><div class="lbl">${fmt(blocks * pl.powerTypicalVA, 0)} VA typical, ${fmt(blocks * pl.powerMaxVA, 0)} VA max${pl.sys && pl.sys.powerSupply && pl.sys.powerSupply.length ? '<br>' + esc(pl.sys.powerSupply.join('; ')) + ' per block' + (pl.sys.psu ? (pl.sys.psu.redundant110V === 'Yes' ? ', redundant at 110 V and 208-240 V' : (pl.sys.psu.redundant208to240V === 'Yes' ? ', redundant only at 208-240 V' : ', not redundant')) : '') : ''}</div></div>` : ''}
       ${hw.gpu && hw.gpu !== 'None' ? `<div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">GPU per node</div><div><b>${esc(hw.gpu)}</b></div></div>` : ''}
@@ -504,6 +521,7 @@
   };
 
   VIEWS.storage = function () {
+    if (isExt()) return storageExtView();
     const n = lab.nodes.length, cw = 150, gap = 14;
     const W = Math.max(900, n * (cw + gap) + 40);
     const hx = (i) => 20 + i * (cw + gap);
@@ -559,6 +577,70 @@
     </div>`;
     return head('Storage view', `The Distributed Storage Fabric pools every data drive in the cluster. Containers are logical datastores carved from the pool, each with its own replication factor and data reduction settings. ${lab.storage.defaultContainerRemoved ? 'In this build the default container was deleted after cluster creation, and the storage pool and user container are renamed after the cluster so they are easy to tell apart in Prism Central. ' : ''}Capacity is a planning estimate only; use Nutanix Sizer for real designs.`, '<button class="btn" data-act="addCtr">Add container</button>') + s + cards;
   };
+
+  function storageExtView() {
+    const e = lab.storage.ext, v = extV(), x = extCtx(), n = lab.nodes.length, cw = 150, gap = 14;
+    const W = Math.max(900, n * (cw + gap) + 40), hx = (i) => 20 + i * (cw + gap);
+    let s = `<svg class="diagram" viewBox="0 0 ${W} 580">${defs}`;
+    const ctrs = lab.storage.containers;
+    const ctrW = Math.min(240, (W - 40 - (ctrs.length - 1) * 12) / Math.max(1, ctrs.length));
+    ctrs.forEach((c, i) => {
+      const cx = 20 + i * (ctrW + 12);
+      s += G('container', c.id, R(cx, 16, ctrW, 54, 'ctr') + T(cx + ctrW / 2, 36, c.name, 't-title', 'middle') + T(cx + ctrW / 2, 55, e.vendor === 'ontap' ? (c.path || (e.exportPaths || [])[0] || '') : 'on ' + e.name, 't-muted', 'middle'));
+      s += L(cx + ctrW / 2, 70, cx + ctrW / 2, 96, 'wire');
+    });
+    s += G('extstore', 'ext', R(10, 96, W - 20, 44, 'pool') + T(W / 2, 116, 'External storage: ' + e.name, 't-title', 'middle') + T(W / 2, 132, `${v.label} over ${v.protocol}. Compute nodes hold no VM data.`, 't-muted', 'middle'));
+    const ny = 176, ay = 400, two = v.paths === 2;
+    lab.nodes.forEach((nd, i) => {
+      const nx = hx(i), down = fail.nodes.has(nd.id) || fail.cvms.has(nd.id), ips = nodeStorIps(i);
+      s += L(nx + cw / 2, 140, nx + cw / 2, ny, 'wire');
+      s += C(nx + cw / 2 - 20, ny + 150, W * (two ? 0.3 : 0.5), ay, down ? 'wire-down' : 'wire-a');
+      if (two) s += C(nx + cw / 2 + 20, ny + 150, W * 0.7, ay, down ? 'wire-down' : 'wire-b');
+      let h = R(nx, ny, cw, 150, 'host' + (down ? ' down' : '')) + T(nx + cw / 2, ny + 20, nd.name, 't-title', 'middle');
+      h += R(nx + 10, ny + 30, cw - 20, 34, 'cvm' + (down ? ' down' : '')) + T(nx + cw / 2, ny + 51, 'CVM', 't-small', 'middle');
+      h += T(nx + cw / 2, ny + 84, 'boot device only', 't-muted', 'middle');
+      h += T(nx + 10, ny + 108, e.vendor === 'ontap' ? 'ntnx0' : 'VLAN ' + e.vlanA, 't-muted t-small') + T(nx + cw - 10, ny + 108, ips[0], 't-mono', 'end');
+      if (two) h += T(nx + 10, ny + 126, 'VLAN ' + e.vlanB, 't-muted t-small') + T(nx + cw - 10, ny + 126, ips[1], 't-mono', 'end');
+      s += G('node', nd.id, h);
+    });
+    const pathNote = (two ? `Two storage paths: VLAN ${e.vlanA} (${e.subnetA}) and VLAN ${e.vlanB} (${e.subnetB}), MTU ${e.mtu}, layer 2, not routed` : `Storage network: VLAN ${e.vlanA} (${e.subnetA}), MTU ${e.mtu}, not routed`);
+    const a = v.array(x);
+    let ah = R(10, ay, W - 20, 146, 'node-box', 8) + T(W / 2, ay + 22, a.title, 't-title', 'middle');
+    const pw = (W - 40) / a.parts.length;
+    a.parts.forEach((p, k) => {
+      const px = 30 + k * pw;
+      ah += R(px, ay + 34, pw - 20, 84, 'ctr', 6) + T(px + 12, ay + 54, p[0], 't-small t-title');
+      p[1].forEach((line, j) => { ah += T(px + 12, ay + 74 + j * 16, line, 't-mono'); });
+    });
+    ah += T(W / 2, ay + 136, a.foot, 't-muted', 'middle');
+    s += G('extstore', 'ext', ah) + T(W / 2, ay + 168, pathNote, 't-small', 'middle');
+    s += '</svg>';
+
+    const rows = (list) => '<table class="grid mini"><tbody>' + list.map((r) => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('') + '</tbody></table>';
+    const gates = (v.gates || []).concat(window.NBL_EXT_COMMON || []);
+    const mtuWarn = Number(e.mtu) !== 9000 ? `<li class="bad"><b>MTU is ${esc(e.mtu)}</b>The guides call for 9000 on every hop of the storage network: switches, storage virtual switch, internal interface and array.</li>` : '';
+    const nodeWarn = n && n < 3 ? `<li class="bad"><b>${n} node${n === 1 ? '' : 's'}</b>A compute cluster with external storage needs at least three nodes.</li>` : '';
+    const overlap = [e.subnetA, two ? e.subnetB : ''].some((sn) => /^192\.168\.5\./.test(String(sn))) ? '<li class="bad"><b>Storage subnet overlaps 192.168.5.0/24</b>AOS uses that range internally between the CVM and AHV. Pick another subnet.</li>' : '';
+    const pool = `${ipIn(e.subnetA, 11)} to ${ipIn(e.subnetA, 42)}` + (two ? `, and ${ipIn(e.subnetB, 11)} to ${ipIn(e.subnetB, 42)}` : '');
+    const det = (title, body, open) => `<details class="det"${open ? ' open' : ''}><summary>${esc(title)}</summary>${body}</details>`;
+    const info = `<div class="two" style="margin-top:16px"><div>
+        ${det('Deployment order', '<ol class="dl">' + v.deploy.map((d) => `<li>${esc(d)}</li>`).join('') + '</ol>', true)}
+        ${det('Software versions', rows(v.versions))}
+        ${det('Requirements', rows(v.requirements))}
+        ${det('Storage addressing', rows([['Internal interface IP pool', pool + ' (32 addresses per network)'], ['Addresses per host', two ? 'One per storage VLAN' : 'One on ntnx0'], ['Array management', e.mgmt], ['Service account', e.user]]))}
+        ${det('Pre-attach ping test, from a CVM', '<pre class="small" style="margin:0 12px 10px">' + v.ping(x).map((ip) => 'ping -M do -s 8972 ' + esc(ip)).join('\n') + '</pre>')}
+      </div><div>
+        <ul class="results" style="margin-top:0">${nodeWarn}${overlap}${mtuWarn}${gates.map((g) => `<li class="${g[0]}"><b>${esc(g[1])}</b>${esc(g[2])}</li>`).join('')}</ul>
+      </div></div>
+      <p class="small muted">Source: ${esc(v.source)} Versions and limits change between releases. Confirm them in the Nutanix External Storage Compatibility Matrix and the vendor support matrix before a build.</p>`;
+    const c = clusterNums(), ok = c.prov <= c.usable;
+    const cards = `<div class="cards">
+      <div class="card obj" data-type="extstore" data-id="ext"><div class="lbl">External storage</div><div class="big">${esc(v.short)}</div><div class="lbl">${esc(v.protocol)}, ${two ? 'two storage VLANs' : 'one storage VLAN'}</div></div>
+      <div class="card obj" data-type="extstore" data-id="ext"><div class="lbl">Capacity presented to Nutanix</div><div class="big">${fmt(c.usable)} TB</div><div class="lbl">${e.vendor === 'pure' ? 'advertised size on the pod' : 'your planning value'}</div></div>
+      <div class="card ${ok ? 'ok' : 'bad'}"><div class="lbl">Provisioned VM disks</div><div class="big">${fmt(c.prov)} TB</div><div class="lbl">${ok ? 'fits the presented capacity' : 'exceeds the presented capacity'}</div></div>
+    </div>`;
+    return head('Storage view: external storage', esc(v.intro) + ' Containers are created in Prism after the attach and live on the array.', '<button class="btn" data-act="addCtr">Add container</button>') + s + cards + info;
+  }
 
   VIEWS.resources = function () {
     const c = clusterNums();
@@ -670,6 +752,7 @@
 
   const CONCEPTS = [
     ['Hyperconverged infrastructure (HCI)', 'Every node contributes compute, memory and storage. Capacity and performance grow by adding nodes, with no separate SAN or storage array.'],
+    ['Compute cluster with external storage', 'An NCI compute cluster runs AOS and AHV on nodes with no data drives and keeps VM data on an external array (Pure Storage FlashArray, Dell PowerStore or NetApp ONTAP). Compute and storage grow separately. The CVM still runs on every node.'],
     ['AHV', 'The Nutanix hypervisor, based on KVM and included with AOS. Each node runs AHV with one Controller VM.'],
     ['Controller VM (CVM)', 'Runs the AOS storage and cluster services on every node. It owns the local data drives and serves storage I/O for the VMs on its host. If a CVM is down, I/O is redirected to CVMs on other hosts.'],
     ['Distributed Storage Fabric', 'Pools the drives of all nodes into one storage pool. Storage containers are carved from the pool, and new writes stay on the local node when possible (data locality).'],
@@ -706,7 +789,7 @@
       <div class="ctlbox"><h4>Node failure (host down)</h4>${nodesBox}</div>
       <div class="ctlbox"><h4>CVM failure (host stays up)</h4>${cvmBox}</div>
       <div class="ctlbox"><h4>Switch failure</h4>${torBox}</div>
-      <div class="ctlbox"><h4>Drive failure</h4>${diskSel}</div>
+      ${isExt() ? '' : `<div class="ctlbox"><h4>Drive failure</h4>${diskSel}</div>`}
     </div>`;
 
     // mini diagram
@@ -726,7 +809,7 @@
     });
     s += '</svg>';
 
-    return head('Failure scenarios', `Pick failures to see how a ${lab.nodes.length}-node RF${lab.cluster.rf} cluster responds. The cluster tolerates ${ft()} simultaneous node or CVM failure${ft() > 1 ? 's' : ''} (fault tolerance ${ft()}). These outcomes are simplified for learning.`, '<button class="btn" data-act="clearFail">Clear failures</button>') + controls + s + '<ul class="results">' + failureResults() + '</ul>';
+    return head('Failure scenarios', isExt() ? `Pick failures to see how a ${lab.nodes.length}-node compute cluster with ${esc(extV().label)} responds. VM data lives on the array, so drive failures are handled by the array. These outcomes are simplified for learning.` : `Pick failures to see how a ${lab.nodes.length}-node RF${lab.cluster.rf} cluster responds. The cluster tolerates ${ft()} simultaneous node or CVM failure${ft() > 1 ? 's' : ''} (fault tolerance ${ft()}). These outcomes are simplified for learning.`, '<button class="btn" data-act="clearFail">Clear failures</button>') + controls + s + '<ul class="results">' + failureResults() + '</ul>';
   };
 
   function failureResults() {
@@ -740,11 +823,15 @@
 
     if (!lab.nodes.length) { add('', 'No nodes yet', 'Add nodes to the lab to simulate failures.'); return out.join(''); }
     if (!domains.size && !fail.tors.size && !fail.disk) {
-      add('', 'Healthy', `All ${lab.nodes.length} nodes, CVMs and both ToR switches are up. Data is protected at RF${lab.cluster.rf}.`);
+      add('', 'Healthy', `All ${lab.nodes.length} nodes, CVMs and both ToR switches are up. ${isExt() ? 'VM data lives on ' + lab.storage.ext.name + ' (' + extV().label + ').' : 'Data is protected at RF' + lab.cluster.rf + '.'}`);
       return out.join('');
     }
 
-    if (domains.size > tol) {
+    if (isExt() && domains.size) {
+      const up = lab.nodes.length - nodesDown.length, v = extV();
+      if (v.tolerance) add(up < 3 ? 'bad' : 'warn', up < 3 ? `Only ${up} node${up === 1 ? '' : 's'} running` : 'Within compute cluster tolerance', `${v.tolerance} ${up < 3 ? 'Fewer than three nodes are running, so cluster services stop until nodes return.' : 'VM data is on the array, so no data rebuild runs between nodes.'}`);
+      else add('warn', 'Node or CVM failure with external storage', `VM data is on the array, so no data rebuild runs between nodes. The ${v.label} guide used here does not state a node fault tolerance for compute clusters. Check the vendor deployment guide.`);
+    } else if (domains.size > tol) {
       add('bad', `Exceeds fault tolerance (${domains.size} of ${tol})`, `With RF${lab.cluster.rf} the cluster keeps ${lab.cluster.rf} copies of data and tolerates ${tol} simultaneous failure${tol > 1 ? 's' : ''}. With ${names([...domains])} unavailable at the same time, some data can have every copy on unavailable nodes. Expect the storage to stop serving that data, and the cluster may go offline until enough nodes return. Failures that happen one at a time, after rebuilds finish, are a different case.`);
     } else if (domains.size) {
       add('warn', 'Within fault tolerance', `The cluster stays online. Curator starts re-protecting data whose copy lived on ${names([...domains])}, using the surviving replicas and free space on the other nodes. Data stays available during the rebuild.`);
@@ -892,9 +979,34 @@
       }
       case 'container': {
         const c = lab.storage.containers.find((x) => x.id === id); if (!c) return null;
+        if (isExt()) {
+          const e = lab.storage.ext;
+          return { kind: 'Storage container (external)', title: c.name, obj: c, fields: [F('name', 'Name', { ro: c.system })].concat(e.vendor === 'ontap' ? [F('path', 'Export path', { opts: (e.exportPaths || []).map((x) => [x, x]) })] : []),
+            note: e.vendor === 'ontap' ? 'The container lives on an ONTAP export path. ONTAP owns resiliency, encryption, compression and deduplication, so there is no RF or data reduction setting here.' : 'The container lives on ' + e.name + '. Resiliency and data services are handled by the array, so RF and data reduction settings are not shown.',
+            del: c.system ? null : () => { lab.storage.containers = lab.storage.containers.filter((x) => x.id !== id); }, delLabel: 'Delete container' };
+        }
         return { kind: 'Storage container', title: c.name, obj: c, fields: [F('name', 'Name', { ro: c.system }), F('rf', 'Replication factor', { opts: [[2, 'RF2'], [3, 'RF3']], num: 1 }), F('compression', 'Inline compression', { bool: 1 }), F('dedup', 'Deduplication', { bool: 1 }), F('ecx', 'Erasure coding (EC-X)', { bool: 1 })],
           note: c.system ? 'Created by the system. Keep it, but you can review its settings.' : 'A container RF cannot be higher than the cluster redundancy factor allows.',
           del: c.system ? null : () => { lab.storage.containers = lab.storage.containers.filter((x) => x.id !== id); }, delLabel: 'Delete container' };
+      }
+      case 'extstore': {
+        const e = lab.storage.ext, v = extV(), two = v.paths === 2;
+        const f = [F('vendor', 'Array type', { opts: Object.keys(EXT()).map((k) => [k, EXT()[k].label]) }), F('name', 'External storage name in Prism'), F('model', 'Array model'),
+          F('mgmt', e.vendor === 'ontap' ? 'SVM management LIF (IP or FQDN)' : 'Array management IP or FQDN'), F('user', e.vendor === 'pure' ? 'Realm admin user' : (e.vendor === 'ontap' ? 'REST service account' : 'Storage Operator account')),
+          F('capacityTB', e.vendor === 'pure' ? 'Advertised size on the pod (TB)' : 'Capacity presented to Nutanix (TB)', { num: 1 }),
+          F('vlanA', two ? 'Storage VLAN A' : 'Storage VLAN', { num: 1 }), F('subnetA', two ? 'Storage subnet A' : 'Storage subnet')];
+        if (two) f.push(F('vlanB', 'Storage VLAN B', { num: 1 }), F('subnetB', 'Storage subnet B'));
+        f.push(F('mtu', 'Storage MTU', { num: 1 }));
+        if (e.vendor === 'pure') f.push(F('realm', 'Realm'), F('pod', 'Pod'));
+        if (e.vendor === 'ontap') f.push(F('svm', 'SVM name'), F('exportPaths', 'Export paths (comma separated, up to 10)', { list: 1 }), F('servicePath', 'Dedicated service volume path'));
+        return { kind: 'External storage', title: e.name, obj: e, fields: f,
+          note: v.intro + ' Confirm that your node model is on the Nutanix External Storage Compatibility Matrix for this array.',
+          onSet: (k, val) => {
+            if (k === 'vendor') { const d = defaultExt(val, lab.cluster.name); e.model = d.model; if (val === 'ontap') lab.storage.containers.forEach((x) => { if (!x.path) x.path = (e.exportPaths || [])[0]; }); return true; }
+            if (k === 'exportPaths' && Array.isArray(val) && val.length > 10) { e.exportPaths = val.slice(0, 10); toast('ONTAP allows up to 10 export paths per cluster'); return true; }
+            return false;
+          },
+          extra: kv([['Protocol', v.protocol], ['Storage networks', two ? 'Two, one per fabric' : 'One, on ntnx0'], ['Internal interface pool', ipIn(e.subnetA, 11) + ' to ' + ipIn(e.subnetA, 42)]]) };
       }
       case 'pool':
         return { kind: 'Storage pool', title: lab.storage.poolName, obj: lab.storage, fields: [F('poolName', 'Storage pool name'), F('defaultContainerRemoved', 'Default container deleted after cluster creation', { bool: 1 }), F('planningOverheadPct', 'Planning overhead (%)', { num: 1 })],
@@ -913,7 +1025,7 @@
   function kv(rows) { return '<div class="kv">' + rows.map((r) => `<span>${esc(r[0])}</span><span>${esc(r[1])}</span>`).join('') + '</div>'; }
   function hostSummary(id) {
     const u = hostUse(id);
-    return kv([['VMs on host', vmsOn(id).length + (pcOn(id) ? 1 : 0)], ['vCPU allocated', u.vcpuCvm + u.vcpuPc + u.vcpuVm + ' of ' + cores() + ' cores'], ['Memory allocated', u.ramCvm + u.ramPc + u.ramVm + ' of ' + lab.hardware.ramGB + ' GB'], ['Raw storage', fmt(nodeRawTB()) + ' TB']]);
+    return kv([['VMs on host', vmsOn(id).length + (pcOn(id) ? 1 : 0)], ['vCPU allocated', u.vcpuCvm + u.vcpuPc + u.vcpuVm + ' of ' + cores() + ' cores'], ['Memory allocated', u.ramCvm + u.ramPc + u.ramVm + ' of ' + lab.hardware.ramGB + ' GB'], isExt() ? ['Local data storage', 'None, VM data on ' + lab.storage.ext.name] : ['Raw storage', fmt(nodeRawTB()) + ' TB']]);
   }
 
   function openEditor(type, id) {
@@ -1017,9 +1129,16 @@
     lab.network.vmNetworks.unshift({ id: 'net-mgmt', name: lab.cluster.name + '-Mgmt', mgmt: true, subnet: lab.network.mgmtSubnet, gateway: lab.network.mgmtGateway, vs: 'vs0' });
     save(); render(); openEditor('vmnet', 'net-mgmt');
   }
+  function setStorageMode(mode) {
+    if (lab.storage.mode === mode) return;
+    lab.storage.mode = mode;
+    fail.disk = '';
+    save(); render(false); openList('storage');
+    toast(mode === 'external' ? 'External storage: VM data moves to ' + extV().label + ', nodes keep boot devices only' : 'HCI: data drives in every node form the storage pool');
+  }
   function addCtr() {
     const id = 'ctr-' + Date.now().toString(36);
-    lab.storage.containers.push({ id, name: 'Container-' + (lab.storage.containers.length + 1), system: false, rf: Number(lab.cluster.rf), compression: true, dedup: false, ecx: false });
+    lab.storage.containers.push({ id, name: 'Container-' + (lab.storage.containers.length + 1), system: false, rf: Number(lab.cluster.rf), compression: true, dedup: false, ecx: false, path: (lab.storage.ext.exportPaths || [])[0] });
     save(); render(); openEditor('container', id);
   }
 
@@ -1039,8 +1158,7 @@
         { id: 'cluster', icon: '◎', label: 'Cluster', view: 'management', edit: ['cluster', 'cluster'], count: lab.nodes.length >= 3 ? 1 : 0 },
         { id: 'resources', icon: '▦', label: 'Compute and memory', view: 'resources' }] },
       { g: 'Storage', items: [
-        { id: 'pool', icon: '▭', label: 'Storage pool', view: 'storage', edit: ['pool', 'pool'], count: lab.nodes.length ? 1 : 0 },
-        { id: 'containers', icon: '▣', label: 'Storage containers', view: 'storage', list: 'containers', count: lab.storage.containers.length }] },
+        { id: 'storage', icon: '▭', label: isExt() ? 'Storage (external)' : 'Storage pool and containers', view: 'storage', list: 'storage', count: lab.storage.containers.length }] },
       { g: 'Networking', items: [
         { id: 'vswitches', icon: '⌥', label: 'Virtual switches', view: 'network', list: 'vswitches', count: lab.nodes.length ? (two ? 2 : 1) : 0 },
         { id: 'subnets', icon: '≡', label: 'Subnets', view: 'network', list: 'subnets', count: lab.network.vmNetworks.length }] },
@@ -1082,6 +1200,27 @@
   }
   function openList(kind) {
     lastList = kind;
+    if (kind === 'storage') {
+      const ext = isExt(), e = lab.storage.ext, v = extV(), c = clusterNums();
+      const row = (type, id, a, b) => `<button class="orow" data-type="${type}" data-id="${esc(id)}"><span>${esc(a)}</span><small>${esc(b || '')}</small></button>`;
+      const ctrRows = lab.storage.containers.length ? '<div class="olist">' + lab.storage.containers.map((x) => row('container', x.id, x.name, ext ? (e.vendor === 'ontap' ? (x.path || (e.exportPaths || [])[0] || '') : e.name) : 'RF' + x.rf)).join('') + '</div>' : '<p class="muted">No containers yet.</p>';
+      let h = '<div class="kind">List</div><h3>Storage</h3>';
+      h += `<div class="seg" role="group" aria-label="Storage type"><button class="btn${ext ? '' : ' primary'}" data-act="stHci">HCI</button><button class="btn${ext ? ' primary' : ''}" data-act="stExt">External storage</button></div>`;
+      if (!ext) {
+        h += '<div class="kind" style="margin-top:14px">HCI: storage pool and containers</div>';
+        h += '<p class="small muted" style="margin:4px 0 8px">Every node contributes its data drives to one storage pool. Containers are carved from the pool.</p>';
+        h += '<div class="olist">' + row('pool', 'pool', lab.storage.poolName, fmt(c.raw) + ' TB raw') + '</div>';
+        h += `<div class="kind" style="margin-top:12px">Containers (${lab.storage.containers.length})</div>` + ctrRows;
+      } else {
+        h += '<div class="kind" style="margin-top:14px">External storage</div>';
+        h += '<p class="small muted" style="margin:4px 0 8px">Compute nodes keep VM data on one external array. Pick the array to set the vendor, network and connection details.</p>';
+        h += '<div class="olist">' + row('extstore', 'ext', e.name, v.short + ', ' + v.protocol) + '</div>';
+        h += `<div class="kind" style="margin-top:12px">Containers on the array (${lab.storage.containers.length})</div>` + ctrRows;
+      }
+      h += '<div class="panel-actions"><button class="btn primary" data-act="addCtr">Add container</button></div>';
+      $('#panel').innerHTML = h;
+      return;
+    }
     if (kind === 'rack') {
       // One panel for the physical layer: nodes (with Add node) and the three switches.
       const rk = rackLayout(), rows = (type, items) => '<div class="olist">' + items.map((x) => `<button class="orow" data-type="${type}" data-id="${esc(x[0])}"><span>${esc(x[1])}</span><small>${esc(x[2] || '')}</small></button>`).join('') + '</div>';
@@ -1120,8 +1259,8 @@
       ['hardware', 'hw', 'Nodes', c.n + ' x ' + lab.hardware.model.replace(/ \(.*\)/, '')],
       ['hardware', 'hw', 'Cores', c.coresTotal],
       ['hardware', 'hw', 'Memory', fmt(c.ramTotal / 1024, 2) + ' TB'],
-      ['pool', 'pool', 'Raw', fmt(c.raw) + ' TB'],
-      ['pool', 'pool', 'Usable est.', fmt(c.usable) + ' TB'],
+      ...(isExt() ? [['extstore', 'ext', 'Storage', extV().short + ' (' + extV().protocol + ')'], ['extstore', 'ext', 'Presented', fmt(c.usable) + ' TB']]
+        : [['pool', 'pool', 'Raw', fmt(c.raw) + ' TB'], ['pool', 'pool', 'Usable est.', fmt(c.usable) + ' TB']]),
       ['pc', 'pc', 'Prism Central', pcUp() ? lab.pc.ip : 'not deployed'],
       [null, null, 'VMs', lab.vms.length]
     ].map((x) => `<span class="chip"${x[0] ? ` data-type="${x[0]}" data-id="${x[1]}"` : ''}>${esc(x[2])}: <b>${esc(x[3])}</b></span>`).join('');
@@ -1137,7 +1276,7 @@
   function onPick(e) {
     const act = e.target.closest('[data-act]');
     if (act) {
-      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
+      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, stHci: () => setStorageMode('hci'), stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
       return;
     }
     if (e.target.closest('[data-fail]')) return;

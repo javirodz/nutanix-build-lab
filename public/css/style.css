@@ -300,3 +300,4 @@ svg .p-b { fill: var(--link-b); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+.seg { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
