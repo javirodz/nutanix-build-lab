@@ -7,6 +7,17 @@
   window.addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 
+  // keep the day and night switch in step with the page theme
+  var root = document.documentElement, dn = document.getElementById('btnTheme');
+  function syncTheme() {
+    if (!dn) return;
+    var dark = root.dataset.theme === 'dark';
+    dn.setAttribute('aria-checked', String(dark));
+    dn.setAttribute('aria-label', dark ? 'Dark theme on' : 'Dark theme off');
+  }
+  new MutationObserver(syncTheme).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  syncTheme();
+
   if (reduce) return;
 
   // edge light follows the pointer along the panel border

@@ -24,7 +24,16 @@
     <button id="btnShare" title="Copy a link that contains this lab">Share link</button>
     <button id="btnExport" title="Download this lab as JSON">Export</button>
     <button id="btnImport" title="Load a lab from JSON">Import</button>
-    <button id="btnTheme" title="Switch light and dark theme">Theme</button>
+    <button id="btnTheme" class="dn" role="switch" aria-checked="true" aria-label="Dark theme" title="Switch light and dark theme">
+      <span class="dn-track">
+        <span class="dn-stars" aria-hidden="true"><i style="left:7px;top:6px"></i><i style="left:16px;top:15px;transform:scale(.7)"></i><i style="left:9px;top:19px;transform:scale(.8)"></i><i style="left:23px;top:7px;transform:scale(.6)"></i></span>
+        <span class="dn-clouds" aria-hidden="true"><i style="width:13px;height:13px;left:1px;top:9px"></i><i style="width:15px;height:15px;left:8px;top:3px"></i><i style="width:13px;height:13px;left:16px;top:0"></i><i style="width:12px;height:12px;left:18px;top:9px"></i></span>
+        <span class="dn-knob">
+          <svg class="dn-rays" viewBox="0 0 40 40" aria-hidden="true"><g transform="translate(20 20)"><line y1="-16" y2="-10"/><line y1="16" y2="10"/><line x1="-16" x2="-10"/><line x1="16" x2="10"/><line x1="-11" y1="-11" x2="-7" y2="-7"/><line x1="11" y1="11" x2="7" y2="7"/><line x1="11" y1="-11" x2="7" y2="-7"/><line x1="-11" y1="11" x2="-7" y2="7"/></g></svg>
+          <span class="dn-shade"></span>
+        </span>
+      </span>
+    </button>
     <input type="file" id="fileImport" accept="application/json" hidden>
   </div>
 </header>

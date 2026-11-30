@@ -178,3 +178,21 @@ a, .foot a { color: var(--accent-text); }
 .sicon { color: var(--accent-text); }
 .toast .undo { color: #BCAAFC; }
 .tag { background: var(--accent-soft); color: var(--accent-text); }
+
+/* Theme control: day and night switch (sun rolls into a moon). Light = sun, dark = moon. */
+.tools .dn { display: block; width: 66px; height: 36px; padding: 3px; border-radius: 999px; background: var(--fill); border: 1px solid var(--hair); }
+.tools .dn:hover { background: var(--fill-hover); }
+.dn-track { position: relative; display: block; width: 100%; height: 100%; border-radius: 999px; overflow: hidden; background: #dcd3fb; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .15); transition: background .45s var(--spring); }
+.dn[aria-checked="true"] .dn-track { background: #4B00AA; }
+.dn-knob { position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; display: grid; place-items: center; overflow: hidden; box-shadow: 0 2px 5px rgba(0, 0, 0, .3); transition: left .5s var(--spring); }
+.dn[aria-checked="true"] .dn-knob { left: calc(100% - 26px); }
+.dn-rays { width: 18px; height: 18px; stroke: #9a8fc0; stroke-width: 3; stroke-linecap: round; transition: transform .6s ease, opacity .3s ease; }
+.dn[aria-checked="true"] .dn-rays { transform: rotate(120deg); opacity: 0; }
+.dn-shade { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: #4B00AA; top: -4px; left: 30px; transition: left .55s ease .05s; }
+.dn[aria-checked="true"] .dn-shade { left: 7px; }
+.dn-clouds { position: absolute; right: 2px; bottom: -4px; width: 32px; height: 22px; transition: transform .5s ease, opacity .4s ease; }
+.dn-clouds i { position: absolute; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(120, 85, 250, .18); }
+.dn[aria-checked="true"] .dn-clouds { transform: translateY(18px); opacity: 0; }
+.dn-stars { position: absolute; inset: 0; opacity: 0; transition: opacity .5s ease .15s; }
+.dn-stars i { position: absolute; width: 4px; height: 4px; background: #fff; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+.dn[aria-checked="true"] .dn-stars { opacity: 1; }
