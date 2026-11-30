@@ -155,3 +155,26 @@ body::after {
 /* logo tile: solid ink with contrasting text (the page background is now transparent) */
 .logo { background: #1d1d1f; color: #f5f5f7; }
 [data-theme="dark"] .logo { background: #f5f5f7; color: #1d1d1f; }
+
+/* Nutanix palette accent (11. Nutanix): #7855FA buttons and active states.
+   Link and icon text uses #482AF6 on light and #A48DFF on dark to keep AA contrast. */
+:root {
+  --accent: #7855FA;
+  --accent-hover: #482AF6;
+  --accent-soft: #EFEBFE;
+  --accent-text: #482AF6;
+}
+[data-theme="dark"] {
+  --accent: #7855FA;
+  --accent-hover: #8B6CFB;
+  --accent-soft: rgba(120, 85, 250, .24);
+  --accent-text: #A48DFF;
+  --scrim:
+    radial-gradient(55% 45% at 0% 40%, rgba(120, 85, 250, .22), transparent 70%),
+    radial-gradient(55% 45% at 100% 65%, rgba(75, 0, 170, .22), transparent 70%),
+    linear-gradient(rgba(0, 0, 0, .28), rgba(0, 0, 0, .5));
+}
+a, .foot a { color: var(--accent-text); }
+.sicon { color: var(--accent-text); }
+.toast .undo { color: #BCAAFC; }
+.tag { background: var(--accent-soft); color: var(--accent-text); }
