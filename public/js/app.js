@@ -1024,7 +1024,7 @@
   }
 
   /* ---------- sidebar ---------- */
-  let menuSel = 'nodes';
+  let menuSel = 'rack';
   let lastList = null;
   function menu() {
     const two = lab.network.layout === '2x2';
@@ -1034,8 +1034,7 @@
       { g: 'Learn', items: [{ id: 'concepts', icon: '?', label: 'Nutanix concepts', view: 'concepts' }] },
       { g: 'Physical', items: [
         { id: 'nodetype', icon: '◧', label: 'Node type', view: 'physical', edit: ['hardware', 'hw'] },
-        { id: 'nodes', icon: '▤', label: 'Nodes', view: 'physical', list: 'nodes', count: lab.nodes.length },
-        { id: 'switches', icon: '⇄', label: 'Switches and cabling', view: 'physical', list: 'switches', count: lab.switches.length }] },
+        { id: 'rack', icon: '▤', label: 'Rack and cabling', view: 'physical', list: 'rack', count: lab.nodes.length }] },
       { g: 'Cluster', items: [
         { id: 'cluster', icon: '◎', label: 'Cluster', view: 'management', edit: ['cluster', 'cluster'], count: lab.nodes.length >= 3 ? 1 : 0 },
         { id: 'resources', icon: '▦', label: 'Compute and memory', view: 'resources' }] },
@@ -1076,13 +1075,26 @@
     const prev = JSON.stringify(lab);
     lab = normalize(act === 'empty' ? window.NBL_EMPTY() : window.NBL_SAMPLE(act.split(':')[1]));
     fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; sel = null;
-    menuSel = act === 'empty' ? 'nodes' : 'nodes'; view = 'physical';
+    menuSel = 'rack'; view = 'physical';
     save(); render(false);
-    if (act === 'empty') openList('nodes'); else clearPanel();
+    if (act === 'empty') openList('rack'); else clearPanel();
     toast(act === 'empty' ? 'Empty lab: add nodes to begin' : 'Loaded: ' + lab.cluster.name + ', ' + lab.nodes.length + ' nodes, RF' + lab.cluster.rf, () => { lab = normalize(JSON.parse(prev)); save(); render(true); toast('Previous lab restored'); });
   }
   function openList(kind) {
     lastList = kind;
+    if (kind === 'rack') {
+      // One panel for the physical layer: nodes (with Add node) and the three switches.
+      const rk = rackLayout(), rows = (type, items) => '<div class="olist">' + items.map((x) => `<button class="orow" data-type="${type}" data-id="${esc(x[0])}"><span>${esc(x[1])}</span><small>${esc(x[2] || '')}</small></button>`).join('') + '</div>';
+      let h = '<div class="kind">List</div><h3>Rack and cabling</h3>';
+      h += `<p class="small muted" style="margin:4px 0 0">Select a node or switch to edit its name, ports and addresses.</p>`;
+      h += `<div class="kind" style="margin-top:14px">Nodes (${lab.nodes.length})</div>`;
+      h += lab.nodes.length ? rows('node', lab.nodes.map((n) => [n.id, n.name, (rk.ruOf[n.id] || 'not racked').split(',')[0] + '  ' + n.hostIp])) : '<p class="muted">No nodes yet. A standard cluster needs at least 3 nodes.</p>';
+      h += '<div class="panel-actions"><button class="btn primary" data-act="addNode">Add node</button></div>';
+      h += `<div class="kind" style="margin-top:16px">Switches (${lab.switches.length})</div>`;
+      h += rows('switch', lab.switches.map((x) => [x.id, x.name, x.role]));
+      $('#panel').innerHTML = h;
+      return;
+    }
     const L = {
       nodes: { t: 'Nodes', type: 'node', items: lab.nodes.map((n) => [n.id, n.name, n.hostIp]), add: 'addNode', addL: 'Add node', empty: 'No nodes yet. A standard cluster needs at least 3 nodes.' },
       switches: { t: 'Switches', type: 'switch', items: lab.switches.map((x) => [x.id, x.name, x.role]) },
