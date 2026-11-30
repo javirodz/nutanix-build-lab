@@ -1105,7 +1105,7 @@
     if (t) openEditor(t.dataset.type, t.dataset.id);
   }
   document.addEventListener('DOMContentLoaded', () => {
-    try { document.documentElement.dataset.theme = localStorage.getItem(THEME) || 'light'; } catch (e) { /* ignore */ }
+    try { document.documentElement.dataset.theme = localStorage.getItem(THEME) || 'dark'; } catch (e) { /* ignore */ }
     load();
     $('#side').onclick = (e) => { const b = e.target.closest('[data-menu]'); if (b) pickMenu(b.dataset.menu); };
     $('#panel').addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (a) { onPick(e); return; } const r = e.target.closest('.orow'); if (r) openEditor(r.dataset.type, r.dataset.id); });

@@ -28,7 +28,7 @@ Inspired by the NSX Build Lab at vconfig.pl.
 - **Share link** copies a URL that contains the full lab, so someone else opens the same design.
 - **Export / Import** saves or loads the lab as JSON.
 - Starting from an empty lab or an example replaces the current lab. Use **Undo** in the message that appears to go back.
-- **Theme** switches between light and dark.
+- **Theme** switches between light and dark. New visitors start in dark, where the glass look reads best.
 
 ## Hosting on Cloudflare
 
@@ -45,10 +45,13 @@ To run it locally, open `public/index.html` in a browser, or serve the `public/`
 wrangler.jsonc           Cloudflare deployment settings
 public/index.html        page shell, toolbar and tabs
 public/css/style.css     light and dark theme, layout
+public/css/glass.css     frosted-glass layer over the background photo (remove its <link> in index.html to turn it off)
+public/img/bg.jpg        blurred server-aisle background behind the glass
 public/js/rear.js        rear panel layouts per NX model
 public/js/platforms.js   NX platform data extracted from the Nutanix specification sheets and system specifications
 public/js/sample.js      the sample lab presets (all values are examples)
 public/js/app.js         views, editor panel, calculations, share/export
+public/js/glass.js       glass behavior: slim top bar on scroll, cursor edge light, toolbar hover lift
 ```
 
 To change the sample labs, edit `public/js/sample.js`. Bump `schema` only if the data structure changes.

@@ -1,0 +1,157 @@
+/* Glass layer: frosted panels over a blurred server-aisle photo.
+   Loaded after style.css. Remove the <link> to glass.css to return to the plain Apple look. */
+
+:root {
+  --top: 84px;
+  --glass-radius: 24px;
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+
+  /* light theme glass */
+  --scrim: rgba(245, 245, 247, .62);
+  --glass: rgba(255, 255, 255, .55);
+  --glass-strong: rgba(255, 255, 255, .74);
+  --glass-edge: rgba(255, 255, 255, .7);
+  --glass-hi: rgba(255, 255, 255, .9);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, .10);
+  --edge-light: rgba(255, 255, 255, .95);
+
+  --bg: transparent;
+  --surface: rgba(255, 255, 255, .62);
+  --surface-2: rgba(255, 255, 255, .5);
+  --fill: rgba(0, 0, 0, .06);
+  --fill-hover: rgba(0, 0, 0, .1);
+  --line: rgba(0, 0, 0, .14);
+  --hair: rgba(0, 0, 0, .08);
+  --host: rgba(255, 255, 255, .55);
+  --muted: #4a4a4f;
+  --side-bg: var(--glass);
+  --bar-bg: var(--glass);
+}
+[data-theme="dark"] {
+  --scrim: linear-gradient(rgba(0, 0, 0, .28), rgba(0, 0, 0, .5));
+  --glass: rgba(255, 255, 255, .10);
+  --glass-strong: rgba(22, 24, 28, .62);
+  --glass-edge: rgba(255, 255, 255, .2);
+  --glass-hi: rgba(255, 255, 255, .3);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, .28);
+  --edge-light: rgba(255, 255, 255, .55);
+
+  --bg: transparent;
+  --surface: rgba(255, 255, 255, .07);
+  --surface-2: rgba(255, 255, 255, .09);
+  --fill: rgba(255, 255, 255, .12);
+  --fill-hover: rgba(255, 255, 255, .2);
+  --line: rgba(255, 255, 255, .2);
+  --hair: rgba(255, 255, 255, .12);
+  --host: rgba(255, 255, 255, .06);
+  --muted: rgba(235, 235, 245, .72);
+  --side-bg: var(--glass);
+  --bar-bg: var(--glass);
+}
+
+/* photo behind everything (fixed layer works on iOS, unlike background-attachment: fixed) */
+body { background: #1c1f24; }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: url("../img/bg.jpg") center / cover no-repeat;
+}
+body::after {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: var(--scrim);
+}
+
+/* shared glass surface */
+.topbar, .side, .panel, .canvas {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--glass-shadow);
+}
+/* the diagram area carries dense detail, so it is a heavier glass for readability */
+.canvas { background: var(--glass-strong); border-radius: var(--glass-radius); }
+.panel { border-radius: var(--glass-radius); }
+
+/* floating top bar */
+.topbar {
+  top: 12px; margin: 12px 16px 0; border-radius: 22px;
+  padding: 10px 14px 10px 16px;
+  transition: padding .35s var(--spring), margin .35s ease, border-radius .35s ease;
+}
+.topbar .sub { transition: opacity .25s ease, max-height .3s ease; max-height: 20px; overflow: hidden; }
+.topbar.slim { padding-top: 5px; padding-bottom: 5px; }
+.topbar.slim .sub { opacity: 0; max-height: 0; }
+.topbar.slim .logo { width: 30px; height: 30px; border-radius: 9px; }
+.logo { transition: width .35s var(--spring), height .35s var(--spring); }
+
+/* toolbar buttons: glass pills with a light dock-style lift */
+.tools button {
+  background: var(--fill);
+  border: 1px solid var(--hair);
+  transition: background .2s ease, transform .35s var(--spring);
+}
+.tools .kofi { transition: background .2s ease, transform .35s var(--spring); }
+
+/* sidebar as a floating glass column */
+.shell { gap: 16px; padding: 16px 16px 0; }
+.side {
+  top: calc(var(--top) + 4px);
+  height: calc(100vh - var(--top) - 20px);
+  border-radius: var(--glass-radius);
+  padding: 14px 10px 20px;
+}
+.sitem { border-radius: 12px; transition: background .25s ease, transform .35s var(--spring); }
+.sitem:hover { transform: translateX(2px); }
+.sitem.start { background: var(--fill); border-color: var(--hair); border-radius: 16px; }
+.sitem.start:hover { background: var(--fill-hover); border-color: var(--glass-edge); }
+
+/* summary chips: translucent fills, no extra blur */
+.chip { background: var(--fill); border: 1px solid var(--hair); }
+.chip:hover { background: var(--fill-hover); }
+.mainwrap .summary { padding: 0 0 14px; }
+.layout { padding: 0 0 16px; }
+.foot { padding: 4px 4px 28px; }
+
+/* nested items inside glass: plain translucent fills, radius 14px */
+.card, .hostcard, .ctlbox, .results li, .det { border-radius: 14px; }
+.panel .note, .orow { border-radius: 12px; }
+.field input, .field select, .ctlbox select { background: var(--surface); border-color: var(--line); }
+[data-theme="dark"] .field select option { background: #1c1c1e; color: #f5f5f7; }
+
+/* edge light that follows the cursor (set by glass.js) */
+.topbar::after, .canvas::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  padding: 1px;
+  background: radial-gradient(140px circle at var(--x, -200px) var(--y, -200px), var(--edge-light), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0; transition: opacity .3s ease;
+}
+.topbar:hover::after, .canvas:hover::after { opacity: 1; }
+.canvas { position: relative; }
+
+/* fallback when the browser cannot blur */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar, .side, .panel, .canvas { background: rgba(250, 250, 252, .94); }
+  [data-theme="dark"] .topbar, [data-theme="dark"] .side,
+  [data-theme="dark"] .panel, [data-theme="dark"] .canvas { background: rgba(28, 28, 30, .92); }
+}
+
+/* phones and narrow windows */
+@media (max-width: 900px) {
+  :root { --top: 0px; }
+  .topbar { position: static; margin: 10px 10px 0; }
+  .shell { padding: 10px 10px 0; gap: 10px; }
+  .side { position: static; height: auto; border-radius: 18px; }
+}
+
+/* motion only when the user allows it */
+@media (prefers-reduced-motion: reduce) {
+  .topbar::after, .canvas::after { display: none; }
+  .sitem:hover { transform: none; }
+}
+
+/* logo tile: solid ink with contrasting text (the page background is now transparent) */
+.logo { background: #1d1d1f; color: #f5f5f7; }
+[data-theme="dark"] .logo { background: #f5f5f7; color: #1d1d1f; }
