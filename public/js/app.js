@@ -255,31 +255,52 @@
   /* ---------- views ---------- */
   const VIEWS = {};
 
-  VIEWS.physical = function () {
-    const U = 20, units = 42, top = 24, x0 = 50, rw = 330;
-    const uy = (u) => top + (units - u) * U;
-    let s = `<svg class="diagram" viewBox="0 0 ${x0 + rw + 40} ${top + units * U + 30}">`;
-    s += R(x0 - 10, top - 10, rw + 20, units * U + 20, 'rack', 4);
-    for (let u = 1; u <= units; u++) {
-      s += `<rect x="${x0}" y="${uy(u)}" width="${rw}" height="${U}" class="unit"/>`;
-      if (u % 2 === 1) s += T(x0 - 16, uy(u) + 12, u, 't-muted t-small', 'end');
-    }
-    const swU = { torA: 42, torB: 41, oob: 40 };
-    lab.switches.forEach((sw) => {
-      const y = uy(swU[sw.id] || 39) + 1;
-      let inner = R(x0 + 2, y, rw - 4, U - 2, 'sw', 3) + T(x0 + 10, y + 13, sw.name, 't-small t-title');
-      const ports = sw.id === 'oob' ? 24 : 32;
-      for (let p = 0; p < ports; p++) inner += `<rect x="${x0 + 90 + p * 7}" y="${y + 5}" width="5" height="8" class="port"/>`;
-      s += G('switch', sw.id, inner);
-    });
-    const bi = blockInfo();
-    let curU = 38, overflow = 0;
+  /* Rack positions: switches at U42-U40, node blocks stacked down from U38. */
+  const RACK_UNITS = 42, NODE_TOP_U = 38;
+  const ruLabel = (top, bot) => top === bot ? 'U' + top : 'U' + bot + '-' + top;
+  function rackLayout() {
+    const bi = blockInfo(), blocks = [], ruOf = {};
+    let curU = NODE_TOP_U, overflow = 0;
     for (let b = 0; b * bi.n < lab.nodes.length; b++) {
       const inBlock = lab.nodes.slice(b * bi.n, b * bi.n + bi.n);
       const botU = curU - bi.u + 1;
       if (botU < 1) { overflow += inBlock.length; continue; }
+      blocks.push({ top: curU, bot: botU, nodes: inBlock });
+      inBlock.forEach((n, k) => { ruOf[n.id] = ruLabel(curU, botU) + (bi.n > 1 ? ', slot ' + (k + 1) + ' of ' + bi.n : ''); });
+      curU -= bi.u;
+    }
+    const lowest = blocks.length ? blocks[blocks.length - 1].bot : NODE_TOP_U + 1;
+    return { bi, blocks, ruOf, overflow, lowest };
+  }
+  const nodeRU = (id) => rackLayout().ruOf[id] || 'not racked';
+
+  VIEWS.physical = function () {
+    const rk = rackLayout(), bi = rk.bi;
+    // Show only the occupied part of the rack: U42 down to the lowest node, plus one free unit below it.
+    const minU = Math.max(1, rk.lowest - 1), shownU = RACK_UNITS - minU + 1;
+    const U = 20, top = 24, x0 = 50, rw = 330, gap = minU > 1 ? 26 : 0;
+    const uy = (u) => top + (RACK_UNITS - u) * U;
+    const rackH = shownU * U;
+    let s = `<svg class="diagram" viewBox="0 0 ${x0 + rw + 90} ${top + rackH + gap + 30}">`;
+    s += R(x0 - 10, top - 10, rw + 20, rackH + 20, 'rack', 4);
+    for (let u = RACK_UNITS; u >= minU; u--) {
+      s += `<rect x="${x0}" y="${uy(u)}" width="${rw}" height="${U}" class="unit"/>`;
+      s += T(x0 - 16, uy(u) + 14, u, 't-muted t-small', 'end');
+    }
+    const swU = { torA: 42, torB: 41, oob: 40 };
+    lab.switches.forEach((sw) => {
+      const su = swU[sw.id] || 39, y = uy(su) + 1;
+      let inner = R(x0 + 2, y, rw - 4, U - 2, 'sw', 3) + T(x0 + 10, y + 13, sw.name, 't-small t-title');
+      const ports = sw.id === 'oob' ? 24 : 32;
+      for (let p = 0; p < ports; p++) inner += `<rect x="${x0 + 90 + p * 7}" y="${y + 5}" width="5" height="8" class="port"/>`;
+      s += G('switch', sw.id, inner);
+      s += T(x0 + rw + 18, y + 13, 'U' + su, 't-mono t-small');
+    });
+    rk.blocks.forEach((blk) => {
+      const curU = blk.top, inBlock = blk.nodes;
       const by = uy(curU) + 1, bh = bi.u * U - 2;
       if (bi.n > 1) s += G('hardware', 'hw', R(x0 + 2, by, rw - 4, bh, 'sw', 3));
+      s += T(x0 + rw + 18, by + Math.min(bh / 2 + 4, 13), ruLabel(blk.top, blk.bot), 't-mono t-small');
       const cwid = (rw - 4) / bi.n;
       inBlock.forEach((n, k) => {
         const down = fail.nodes.has(n.id);
@@ -297,16 +318,23 @@
         if (drives > shown) inner += T(nx + nw - 4, ny + 12, '+' + (drives - shown), 't-muted t-small', 'end');
         s += G('node', n.id, inner);
       });
-      curU -= bi.u;
+    });
+    if (rk.overflow) s += T(x0 + rw / 2, uy(minU) + 14, rk.overflow + ' node(s) do not fit in this rack', 't-small', 'middle');
+    if (minU > 1) {
+      // Torn-edge marker for the hidden empty units below the cluster.
+      const yb = top + rackH + 10;
+      let zz = `M${x0 - 10} ${yb}`;
+      for (let i = 0, x = x0 - 10; x < x0 + rw + 10; i++) { x = Math.min(x + 12, x0 + rw + 10); zz += ` L${x} ${yb + (i % 2 ? 0 : 6)}`; }
+      s += `<path d="${zz}" class="wire" />`;
+      s += T(x0 + rw / 2, yb + 22, 'U1 to U' + (minU - 1) + ' empty (' + (minU - 1) + 'U free), not shown', 't-muted t-small', 'middle');
     }
-    if (overflow) s += T(x0 + rw / 2, uy(1) + 14, overflow + ' node(s) do not fit in this rack', 't-small', 'middle');
-    s += T(x0 + rw / 2, top + units * U + 24, '42U rack, front view (' + (platform() ? platform().formFactor + ' ' + platform().model : 'generic 1U nodes') + ')', 't-muted', 'middle');
+    s += T(x0 + rw / 2, top + rackH + gap + 24, '42U rack, front view (' + (platform() ? platform().formFactor + ' ' + platform().model : 'generic 1U nodes') + ')', 't-muted', 'middle');
     s += '</svg>';
 
-    const two = lab.network.layout === '2x2';
-    let t = `<table class="grid"><thead><tr><th>Node</th><th>TOR-A${two ? ' (vs0 / vs1)' : ''}</th><th>TOR-B${two ? ' (vs0 / vs1)' : ''}</th><th>OOB</th><th>AHV host</th><th>CVM</th><th>IPMI</th></tr></thead><tbody>`;
+    const two = lab.network.layout === '2x2', rlT = rk;
+    let t = `<table class="grid"><thead><tr><th>Node</th><th>RU</th><th>TOR-A${two ? ' (vs0 / vs1)' : ''}</th><th>TOR-B${two ? ' (vs0 / vs1)' : ''}</th><th>OOB</th><th>AHV host</th><th>CVM</th><th>IPMI</th></tr></thead><tbody>`;
     lab.nodes.forEach((n) => {
-      t += `<tr class="click${isSel('node', n.id) ? ' sel' : ''}" data-type="node" data-id="${esc(n.id)}"><td><b>${esc(n.name)}</b></td><td class="mono">${esc(n.torAPort)}${two ? ' / ' + esc(n.torAPort2 || '') : ''}</td><td class="mono">${esc(n.torBPort)}${two ? ' / ' + esc(n.torBPort2 || '') : ''}</td><td class="mono">${esc(n.oobPort)}</td><td class="mono">${esc(n.hostIp)}</td><td class="mono">${esc(n.cvmIp)}</td><td class="mono">${esc(n.ipmiIp)}</td></tr>`;
+      t += `<tr class="click${isSel('node', n.id) ? ' sel' : ''}" data-type="node" data-id="${esc(n.id)}"><td><b>${esc(n.name)}</b></td><td class="mono">${esc(rlT.ruOf[n.id] || 'not racked')}</td><td class="mono">${esc(n.torAPort)}${two ? ' / ' + esc(n.torAPort2 || '') : ''}</td><td class="mono">${esc(n.torBPort)}${two ? ' / ' + esc(n.torBPort2 || '') : ''}</td><td class="mono">${esc(n.oobPort)}</td><td class="mono">${esc(n.hostIp)}</td><td class="mono">${esc(n.cvmIp)}</td><td class="mono">${esc(n.ipmiIp)}</td></tr>`;
     });
     t += '</tbody></table>';
     t = '<div style="overflow-x:auto">' + t + '</div>';
@@ -764,7 +792,7 @@
       case 'node': {
         const n = node(id); if (!n) return null;
         return { kind: 'Node', title: n.name, obj: n, fields: [F('name', 'Host name'), F('serial', 'Serial number'), F('hostIp', 'AHV host IP'), F('cvmIp', 'CVM IP'), F('ipmiIp', 'IPMI IP'), F('torAPort', lab.network.layout === '2x2' ? 'TOR-A port (vs0)' : 'TOR-A port'), F('torBPort', lab.network.layout === '2x2' ? 'TOR-B port (vs0)' : 'TOR-B port')].concat(lab.network.layout === '2x2' ? [F('torAPort2', 'TOR-A port (vs1)'), F('torBPort2', 'TOR-B port (vs1)')] : []).concat([F('oobPort', 'OOB switch port')]),
-          note: `Hardware for all nodes is set in the hardware profile (homogeneous cluster).`, extra: hostSummary(id),
+          note: `Rack position: ${esc(nodeRU(n.id))}. Hardware for all nodes is set in the hardware profile (homogeneous cluster).`, extra: hostSummary(id),
           del: () => removeNode(id), delLabel: 'Remove node' };
       }
       case 'switch': {
