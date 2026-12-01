@@ -50,6 +50,14 @@ To change a drawing:
 
 For a new model, add its layout to `rear.js`, then run `node tools/rear-art.js` to create its two files (models that already have a `.drawio` file are skipped; `--force` rewrites all of them and discards hand edits).
 
+## Security
+
+- Labs from a share link or an imported file are checked before use: full structure, size limits (48 nodes, 500 VMs, 100 subnets, 50 containers, 10 switches, 2,000 characters per text field, 400,000-character links, 2 MB files), markup characters stripped and numeric settings forced to numbers.
+- A shared lab never overwrites the saved lab without asking. It is opened only after it renders, and the previous lab can be restored with Undo (also kept in local storage as `nbl.lab.v1.prev`).
+- If the saved lab cannot be drawn, it is set aside as `nbl.lab.v1.broken` and the example lab loads, so the site always starts.
+- `public/_headers` sets a Content-Security-Policy (no inline scripts; only this site and Cloudflare Web Analytics may run script), plus X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Permissions-Policy and HSTS. Keep new scripts in files under `public/js`; inline `<script>` blocks and `onclick` attributes are blocked.
+- Unknown paths return `404.html` with a 404 status.
+
 ## Hosting on Cloudflare
 
 The site is plain HTML, CSS and JavaScript with no build step. It is deployed as a Cloudflare Worker with static assets, connected to this GitHub repository.

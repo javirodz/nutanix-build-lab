@@ -15,21 +15,25 @@
   const fail = { nodes: new Set(), cvms: new Set(), tors: new Set(), disk: '' };
 
   /* ---------- state ---------- */
+  // Loads the saved lab (or the sample). A lab in a share link is only parsed and checked here; it is
+  // opened later by openIncoming(), after a prompt, and saved only once it has rendered.
+  let incoming = null, hadSaved = false;
   function load() {
     const h = location.hash.match(/lab=([^&]+)/);
     if (h) {
+      history.replaceState(null, '', location.pathname);
       try {
-        lab = normalize(JSON.parse(decodeURIComponent(escape(atob(h[1])))));
-        history.replaceState(null, '', location.pathname);
-        save();
-        toast('Lab loaded from shared link');
-        return;
-      } catch (e) { console.warn('Bad shared lab', e); }
+        if (h[1].length > LIMITS.linkChars) throw new Error('link too long');
+        incoming = checkLab(JSON.parse(decodeURIComponent(escape(atob(h[1])))));
+      } catch (e) { incoming = { bad: true }; console.warn('Shared lab not opened:', e.message); }
     }
-    try { lab = JSON.parse(localStorage.getItem(STORE)); } catch (e) { lab = null; }
-    if (!valid(lab)) lab = window.NBL_SAMPLE();
-    normalize(lab);
+    let raw = null;
+    try { raw = localStorage.getItem(STORE); } catch (e) { /* storage blocked */ }
+    hadSaved = !!raw;
+    try { lab = raw ? checkLab(JSON.parse(raw)) : null; } catch (e) { lab = null; if (raw) keepBroken(raw); }
+    if (!lab) lab = normalize(window.NBL_SAMPLE());
   }
+  function keepBroken(raw) { try { localStorage.setItem(STORE + '.broken', raw); } catch (e) { /* ignore */ } }
   // A lab can arrive from a share link or an imported file written by anyone. Strip characters that could
   // turn text into markup and make numeric settings real numbers, so no field can inject HTML or script.
   const NUMERIC = new Set(['rf', 'mgmtVlan', 'ipmiVlan', 'mtu', 'vlan', 'vcpu', 'ramGB', 'diskGB', 'sockets', 'coresPerSocket', 'diskCount', 'diskSizeTB',
@@ -38,7 +42,7 @@
     if (Array.isArray(o)) return o.map((v) => sanitize(v, key));
     if (o && typeof o === 'object') { Object.keys(o).forEach((k) => { o[k] = sanitize(o[k], k); }); return o; }
     if (NUMERIC.has(key) && typeof o !== 'number' && o !== '' && o != null) { const n = Number(o); return isFinite(n) ? n : 0; }
-    return typeof o === 'string' ? o.replace(/[<>"`]/g, '') : o;
+    return typeof o === 'string' ? o.replace(/[<>"`]/g, '').slice(0, LIMITS.text) : o;
   }
   function normalize(l) {
     sanitize(l);
@@ -75,7 +79,22 @@
     if (nw.layout === '1x2' && /^4x 25GbE/.test(l.hardware.dataNics)) l.hardware.dataNics = '2x 25GbE SFP28';
     return l;
   }
-  function valid(l) { return l && l.schema === 1 && Array.isArray(l.nodes) && l.cluster && l.hardware; }
+  // Size limits for a lab from a share link, an imported file or saved browser data.
+  const LIMITS = { linkChars: 400000, fileBytes: 2000000, nodes: 48, vms: 500, networks: 100, containers: 50, switches: 10, text: 2000 };
+  const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  const arrOf = (a, max) => Array.isArray(a) && a.length <= max && a.every(isObj);
+  function valid(l) {
+    return isObj(l) && l.schema === 1 &&
+      ['cluster', 'hardware', 'network', 'storage', 'cvm', 'services', 'pc'].every((k) => isObj(l[k])) &&
+      arrOf(l.nodes, LIMITS.nodes) && l.nodes.every((n) => typeof n.id === 'string' && n.id) &&
+      arrOf(l.vms, LIMITS.vms) && arrOf(l.switches, LIMITS.switches) && l.switches.every((x) => typeof x.id === 'string') &&
+      arrOf(l.network.vmNetworks, LIMITS.networks) && arrOf(l.storage.containers, LIMITS.containers);
+  }
+  // Validate, sanitize and normalize a lab that came from outside; throws if it is not a usable lab.
+  function checkLab(l) {
+    if (!valid(l)) throw new Error('not a valid lab (structure or size)');
+    return normalize(l);
+  }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(lab)); } catch (e) { /* storage may be blocked */ } }
 
   /* ---------- calculations ---------- */
@@ -823,7 +842,7 @@
   VIEWS.failure = function () {
     const nodesBox = lab.nodes.map((n) => `<label><input type="checkbox" data-fail="node" value="${esc(n.id)}"${fail.nodes.has(n.id) ? ' checked' : ''}>${esc(n.name)}</label>`).join('');
     const cvmBox = lab.nodes.map((n) => `<label><input type="checkbox" data-fail="cvm" value="${esc(n.id)}"${fail.cvms.has(n.id) ? ' checked' : ''}>CVM ${esc(n.name.replace(/^.*-/, ''))}</label>`).join('');
-    const torBox = lab.switches.slice(0, 2).map((s) => `<label><input type="checkbox" data-fail="tor" value="${s.id}"${fail.tors.has(s.id) ? ' checked' : ''}>${esc(s.name)}</label>`).join('');
+    const torBox = lab.switches.slice(0, 2).map((s) => `<label><input type="checkbox" data-fail="tor" value="${esc(s.id)}"${fail.tors.has(s.id) ? ' checked' : ''}>${esc(s.name)}</label>`).join('');
     let diskSel = '<select data-fail="disk"><option value="">None</option>';
     lab.nodes.forEach((n) => { for (let d = 0; d < Math.min(lab.hardware.diskCount, 12); d++) { const v = n.id + ':' + d; diskSel += `<option value="${v}"${fail.disk === v ? ' selected' : ''}>${esc(n.name)} drive ${d + 1}</option>`; } });
     diskSel += '</select>';
@@ -1420,7 +1439,7 @@
       .foot{color:#6e6e73;font-size:11.5px;margin-top:22px} .bar{margin:0 0 14px} .bar button{font:inherit;background:#7855FA;color:#fff;border:0;border-radius:980px;padding:6px 14px;cursor:pointer}
       @media print{body{margin:12mm} .bar{display:none} h2{break-after:avoid} tr{break-inside:avoid}}
     </style></head><body>
-    <div class="bar"><button onclick="window.print()">Print or save as PDF</button></div>
+    <div class="bar"><button id="printBtn" type="button">Print or save as PDF</button></div>
     <h1>${e(c.name)}: Foundation cut sheet</h1>
     <p class="sub">${lab.nodes.length} x ${e(hw.model)}, AHV, RF${e(c.rf)}${isExt() ? ', external storage (' + e(extV().short) + ')' : ''}. Prepared ${new Date().toISOString().slice(0, 10)}. Credentials are not on this sheet; get them through the usual secure channel.</p>
     ${checks.length ? '<div class="warn"><b>Open items</b><ul>' + checks.map((x) => `<li><b>${e(x[1])}.</b> ${e(x[2])}</li>`).join('') + '</ul></div>' : ''}
@@ -1456,7 +1475,9 @@
   }
   function cutOpen() {
     const url = URL.createObjectURL(new Blob([cutSheetHtml()], { type: 'text/html' }));
-    const w = window.open(url, '_blank'); if (!w) toast('Allow pop-ups for this site to open the cut sheet');
+    const w = window.open(url, '_blank'); if (!w) { toast('Allow pop-ups for this site to open the cut sheet'); return; }
+    // the sheet is same-origin, so its print button is wired from here (inline handlers are blocked by the CSP)
+    w.addEventListener('load', () => { const b = w.document.getElementById('printBtn'); if (b) b.addEventListener('click', () => w.print()); });
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   function cutJson() {
@@ -1521,7 +1542,8 @@
     $('#btnImport').onclick = () => $('#fileImport').click();
     $('#fileImport').onchange = (e) => {
       const f = e.target.files[0]; if (!f) return;
-      f.text().then((txt) => { const l = JSON.parse(txt); if (!valid(l)) throw new Error('not a lab file'); lab = normalize(l); sel = null; save(); render(true); toast('Lab imported'); }).catch(() => toast('That file is not a Nutanix Build Lab export'));
+      if (f.size > LIMITS.fileBytes) { toast('That file is too large to be a Nutanix Build Lab export'); e.target.value = ''; return; }
+      f.text().then((txt) => checkLab(JSON.parse(txt))).then((l) => applyLab(l, 'Lab imported'), () => toast('That file is not a Nutanix Build Lab export'));
       e.target.value = '';
     };
     $('#btnCut').onclick = () => { sel = null; render(false); openCutPanel(); };
@@ -1529,8 +1551,51 @@
       const url = location.origin + location.pathname + '#lab=' + btoa(unescape(encodeURIComponent(JSON.stringify(lab))));
       (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('Share link copied'), () => { prompt('Copy this link', url); });
     };
-    render(true);
+    // First render. If the saved lab cannot be drawn, set it aside and start from the sample so the site still works.
+    try { render(true); } catch (err) {
+      console.warn('Saved lab could not be drawn:', err);
+      try { keepBroken(localStorage.getItem(STORE)); } catch (e) { /* ignore */ }
+      lab = normalize(window.NBL_SAMPLE()); sel = null; save(); render(true);
+      toast('Your saved lab could not be opened, so the example lab was loaded');
+    }
+    openIncoming();
   });
+
+  // Replace the current lab only if the new one renders; keep the old one for Undo.
+  function applyLab(next, msg) {
+    const prev = JSON.stringify(lab), prevSel = sel;
+    lab = next; sel = null;
+    try { render(true); } catch (err) {
+      console.warn('Lab could not be drawn:', err);
+      lab = JSON.parse(prev); sel = prevSel; render(true);
+      toast('That lab is damaged and was not opened');
+      return;
+    }
+    save();
+    try { localStorage.setItem(STORE + '.prev', prev); } catch (e) { /* ignore */ }
+    toast(msg, () => { lab = normalize(JSON.parse(prev)); sel = null; save(); render(true); toast('Your previous lab is back'); });
+  }
+  function openIncoming() {
+    if (!incoming) return;
+    const next = incoming; incoming = null;
+    if (next.bad) { toast('That shared link is damaged or too large and was not opened'); return; }
+    if (JSON.stringify(next) === JSON.stringify(lab)) { toast('This shared lab is already open'); return; }
+    if (!hadSaved) { applyLab(next, 'Lab loaded from shared link'); return; }
+    ask('Open the shared lab?', 'It replaces the lab saved in this browser (' + lab.cluster.name + ', ' + lab.nodes.length + ' nodes). You can undo right after.',
+      'Open shared lab', 'Keep my lab', () => applyLab(next, 'Shared lab opened'));
+  }
+  // Small confirm dialog in the site's own style (no browser pop-up).
+  function ask(title, text, yes, no, onYes) {
+    const d = document.createElement('div');
+    d.className = 'ask'; d.innerHTML = '<div class="ask-shade"></div><div class="ask-card" role="alertdialog" aria-modal="true" aria-labelledby="askT" aria-describedby="askX"><h2 id="askT"></h2><p id="askX"></p><div class="ask-actions"><button class="btn" data-no></button><button class="btn primary" data-yes></button></div></div>';
+    d.querySelector('#askT').textContent = title; d.querySelector('#askX').textContent = text;
+    d.querySelector('[data-yes]').textContent = yes; d.querySelector('[data-no]').textContent = no;
+    const close = () => { d.remove(); document.removeEventListener('keydown', key); };
+    const key = (e) => { if (e.key === 'Escape') close(); };
+    d.querySelector('[data-yes]').onclick = () => { close(); onYes(); };
+    d.querySelector('[data-no]').onclick = close; d.querySelector('.ask-shade').onclick = close;
+    document.addEventListener('keydown', key); document.body.appendChild(d); d.querySelector('[data-yes]').focus();
+  }
 
   let toastT;
   function toast(msg, undo) {
