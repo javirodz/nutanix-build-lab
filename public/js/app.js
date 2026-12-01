@@ -30,7 +30,18 @@
     if (!valid(lab)) lab = window.NBL_SAMPLE();
     normalize(lab);
   }
+  // A lab can arrive from a share link or an imported file written by anyone. Strip characters that could
+  // turn text into markup and make numeric settings real numbers, so no field can inject HTML or script.
+  const NUMERIC = new Set(['rf', 'mgmtVlan', 'ipmiVlan', 'mtu', 'vlan', 'vcpu', 'ramGB', 'diskGB', 'sockets', 'coresPerSocket', 'diskCount', 'diskSizeTB',
+    'hddCount', 'hddSizeTB', 'storageIdx', 'planningOverheadPct', 'capacityTB', 'vlanA', 'vlanB', 'schema']);
+  function sanitize(o, key) {
+    if (Array.isArray(o)) return o.map((v) => sanitize(v, key));
+    if (o && typeof o === 'object') { Object.keys(o).forEach((k) => { o[k] = sanitize(o[k], k); }); return o; }
+    if (NUMERIC.has(key) && typeof o !== 'number' && o !== '' && o != null) { const n = Number(o); return isFinite(n) ? n : 0; }
+    return typeof o === 'string' ? o.replace(/[<>"`]/g, '') : o;
+  }
   function normalize(l) {
+    sanitize(l);
     const nw = l.network;
     if (!nw.layout) nw.layout = '1x2';
     if (!nw.vmSwitch) nw.vmSwitch = 'vs1 (br1)';
@@ -1379,10 +1390,10 @@
     const swN = (id) => (lab.switches.find((x) => x.id === id) || {}).name || id;
     const upl = (nd) => {
       const f = two ? [['torA', 'torAPort'], ['torB', 'torBPort'], ['torA', 'torAPort2'], ['torB', 'torBPort2']] : [['torA', 'torAPort'], ['torB', 'torBPort']];
-      return f.map((x, k) => (plan && plan.ports[k] ? plan.ports[k].name : 'Port ' + (k + 1)) + ' to ' + swN(x[0]) + ' ' + nd[x[1]]).join('<br>');
+      return f.map((x, k) => e((plan && plan.ports[k] ? plan.ports[k].name : 'Port ' + (k + 1)) + ' to ' + swN(x[0]) + ' ' + nd[x[1]])).join('<br>');
     };
     const mgmtV = nw.mgmtTagging === 'Tagged' ? 'VLAN ' + nw.mgmtVlan + ' (tagged)' : 'VLAN ' + nw.mgmtVlan + ' native (untagged)';
-    const vmV = (vs) => nw.vmNetworks.filter((v) => !v.mgmt && (!two || v.vs === vs)).map((v) => v.vlan);
+    const vmV = (vs) => nw.vmNetworks.filter((v) => !v.mgmt && (!two || v.vs === vs)).map((v) => e(v.vlan));
     let nodes = '';
     foundationBlocks().forEach((b) => b.nodes.forEach((x) => {
       const n = x.nd;
