@@ -26,6 +26,7 @@ Inspired by the NSX Build Lab at vconfig.pl.
 
 - **Tour** (top right) walks through the menu, summary bar, physical view, rear panel, networking, storage, failure scenarios and the share tools in about a minute. It only switches views; it never changes the lab.
 - Click any object to open its settings in the side panel. Changes save to the browser automatically.
+- **Cut sheet** builds a printable Foundation cut sheet (software versions, cluster, networks, every node with its block position, rack unit, addresses and switch ports, switch port VLANs, Prism Central, post-Foundation settings and a pre-check list) and downloads a Foundation configuration file in the same layout as install.nutanix.com. Open items such as duplicate IPs or missing versions are listed first. Credentials are never stored or printed.
 - **Share link** copies a URL that contains the full lab, so someone else opens the same design.
 - **Export / Import** saves or loads the lab as JSON.
 - Starting from an empty lab or an example replaces the current lab. Use **Undo** in the message that appears to go back.

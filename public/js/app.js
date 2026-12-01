@@ -42,6 +42,22 @@
     if (!l.storage.ext) l.storage.ext = defaultExt('pure', l.cluster.name);
     if (!l.cluster.peAuth) l.cluster.peAuth = 'Local admin only';
     if (!l.services.directoryTarget) l.services.directoryTarget = 'Prism Central only';
+    if (l.cluster.ahv === undefined) l.cluster.ahv = '';
+    if (l.cluster.foundation === undefined) l.cluster.foundation = '';
+    if (l.cluster.foundationIp === undefined) l.cluster.foundationIp = ipIn(nw.mgmtSubnet, 9);
+    if (l.pc) {
+      const pz = PC_SIZES[l.pc.size] || PC_SIZES.Small;
+      if (!l.pc.diskGB) l.pc.diskGB = pz[2];
+      if (!l.pc.ip2) l.pc.ip2 = bumpIp(l.pc.ip, 1);
+      if (!l.pc.ip3) l.pc.ip3 = bumpIp(l.pc.ip, 2);
+      if (!l.pc.vip) l.pc.vip = bumpIp(l.pc.ip, 3);
+      // scale-out VMs go on three different hosts
+      const ids = l.nodes.map((n) => n.id), used = [l.pc.host];
+      ['host2', 'host3'].forEach((k) => {
+        if (!ids.includes(l.pc[k]) || used.includes(l.pc[k])) l.pc[k] = ids.find((x) => !used.includes(x)) || '';
+        used.push(l.pc[k]);
+      });
+    }
     nw.vmNetworks.forEach((v) => { if (!v.vs) v.vs = nw.layout === '2x2' ? 'vs1' : 'vs0'; if (nw.layout === '1x2') v.vs = 'vs0'; });
     l.nodes.forEach((n, i) => { if (nw.layout === '2x2') { if (!n.torAPort2) n.torAPort2 = 'Eth1/' + (i + 17); if (!n.torBPort2) n.torBPort2 = 'Eth1/' + (i + 17); } });
     if (nw.layout === '2x2' && /^2x 25GbE/.test(l.hardware.dataNics)) l.hardware.dataNics = '4x 25GbE SFP28 (2 dual-port cards)';
@@ -61,7 +77,13 @@
   };
   const vmsOn = (id) => lab.vms.filter((v) => v.host === id);
   const pcUp = () => !!(lab.pc && lab.pc.deployed !== false);
-  const pcOn = (id) => (pcUp() && lab.pc.host === id ? lab.pc : null);
+  // Prism Central sizes per VM: [vCPU, memory GB, disk GB]. Published values differ slightly between pc releases;
+  // check the Prism Central release notes for the release you deploy.
+  const PC_SIZES = { 'X-Small': [4, 18, 100], Small: [6, 26, 500], Large: [10, 44, 2500], 'X-Large': [14, 60, 2500] };
+  const pcScale = () => /^Scale-out/.test(lab.pc.deployment || '');
+  const pcHosts = () => (pcScale() ? [lab.pc.host, lab.pc.host2, lab.pc.host3] : [lab.pc.host]);
+  const pcVms = () => (pcUp() ? (pcScale() ? 3 : 1) : 0);
+  const pcOn = (id) => (pcUp() && pcHosts().includes(id) ? lab.pc : null);
   const cores = () => lab.hardware.sockets * lab.hardware.coresPerSocket;
   const nodeRawTB = () => lab.hardware.diskCount * lab.hardware.diskSizeTB + (Number(lab.hardware.hddCount) || 0) * (Number(lab.hardware.hddSizeTB) || 0);
   const nodeDrives = () => Number(lab.hardware.diskCount) + (Number(lab.hardware.hddCount) || 0);
@@ -245,8 +267,8 @@
     const n = lab.nodes.length;
     const ramTotal = n * lab.hardware.ramGB;
     const ramCvm = n * lab.cvm.ramGB;
-    const ramWork = lab.vms.reduce((a, v) => a + Number(v.ramGB), 0) + (pcUp() ? Number(lab.pc.ramGB) : 0);
-    const vcpuWork = lab.vms.reduce((a, v) => a + Number(v.vcpu), 0) + (pcUp() ? Number(lab.pc.vcpu) : 0);
+    const ramWork = lab.vms.reduce((a, v) => a + Number(v.ramGB), 0) + pcVms() * Number(lab.pc.ramGB);
+    const vcpuWork = lab.vms.reduce((a, v) => a + Number(v.vcpu), 0) + pcVms() * Number(lab.pc.vcpu);
     const haRam = (n - ft()) * (lab.hardware.ramGB - lab.cvm.ramGB);
     const ext = isExt();
     const raw = ext ? Number(lab.storage.ext.capacityTB) || 0 : n * nodeRawTB();
@@ -743,10 +765,10 @@
     if (!pcUp()) {
       s += `<g class="obj" data-act="deployPc">${R(640, 190, 380, 190, 'svc')}${T(830, 270, 'Prism Central not deployed', 't-title', 'middle')}${T(830, 292, 'Click to deploy it on this cluster', 't-muted', 'middle')}</g>`;
     } else s += G('pc', 'pc', R(640, 190, 380, 190, 'ipmi') + T(830, 212, 'Prism Central: ' + lab.pc.name, 't-title', 'middle') +
-      T(660, 236, 'Deployment', 't-muted') + T(1000, 236, lab.pc.deployment + ', ' + lab.pc.size, 't-mono', 'end') +
-      T(660, 256, 'IP / FQDN', 't-muted') + T(1000, 256, lab.pc.ip + ' / ' + lab.pc.fqdn, 't-mono', 'end') +
-      T(660, 276, 'Runs on', 't-muted') + T(1000, 276, (node(lab.pc.host) || {}).name || 'unassigned', 't-mono', 'end') +
-      T(660, 296, 'Size (example)', 't-muted') + T(1000, 296, lab.pc.vcpu + ' vCPU / ' + lab.pc.ramGB + ' GB', 't-mono', 'end') +
+      T(660, 236, 'Deployment', 't-muted') + T(1000, 236, (pcScale() ? 'Scale-out, 3 VMs' : 'Single VM') + ', ' + lab.pc.size, 't-mono', 'end') +
+      T(660, 256, pcScale() ? 'Virtual IP / FQDN' : 'IP / FQDN', 't-muted') + T(1000, 256, (pcScale() ? lab.pc.vip : lab.pc.ip) + ' / ' + lab.pc.fqdn, 't-mono', 'end') +
+      T(660, 276, 'Runs on', 't-muted') + T(1000, 276, pcHosts().map((h) => (node(h) || {}).name || 'unassigned').join(', '), 't-mono', 'end') +
+      T(660, 296, pcScale() ? 'Size per VM' : 'Size', 't-muted') + T(1000, 296, lab.pc.vcpu + ' vCPU / ' + lab.pc.ramGB + ' GB / ' + lab.pc.diskGB + ' GB', 't-mono', 'end') +
       T(660, 316, 'Directory sign-in', 't-muted') + T(1000, 316, 'Active Directory', 't-mono', 'end') +
       T(660, 346, 'Multicluster management, LCM, reporting,', 't-muted') + T(660, 362, 'categories, policies and add-on services', 't-muted'));
     s += L(440, 285, 640, 285, 'wire-a') + T(540, 276, 'registered', 't-muted', 'middle') + T(540, 302, 'TCP 9440', 't-mono t-muted', 'middle');
@@ -853,7 +875,9 @@
       const vmCount = nodesDown.reduce((a, id) => a + vmsOn(id).length + (pcOn(id) ? 1 : 0), 0);
       const fits = needRam <= freeRam;
       add(fits ? 'warn' : 'bad', `VM HA restart: ${vmCount} VM${vmCount === 1 ? '' : 's'} affected`, `VMs on ${names(nodesDown)} power off with the host and AHV HA restarts them on surviving hosts. They need ${fmt(needRam, 0)} GB and the surviving hosts have ${fmt(freeRam, 0)} GB free. ${fits ? 'There is enough memory for all of them.' : 'There is not enough memory; some VMs will not restart unless HA memory is reserved or workloads are reduced.'}`);
-      if (pcOn(nodesDown[0]) || nodesDown.some((id) => pcOn(id))) add('warn', 'Prism Central restarts', 'Prism Central was on a failed host. It is unavailable until HA restarts it; Prism Element on the cluster VIP stays reachable.');
+      const pcDown = pcHosts().filter((h) => pcUp() && nodesDown.includes(h)).length;
+      if (pcDown && pcScale() && pcDown === 1) add('warn', 'Prism Central keeps running', 'One of the three Prism Central VMs was on a failed host. The other two keep serving on the virtual IP while HA restarts the third.');
+      else if (pcDown) add('warn', 'Prism Central restarts', (pcScale() ? 'More than one Prism Central VM was on a failed host, so Prism Central is unavailable until HA restarts them.' : 'Prism Central was on a failed host. It is unavailable until HA restarts it.') + ' Prism Element on the cluster VIP stays reachable.');
     }
 
     if (cvmOnly.length) {
@@ -949,12 +973,35 @@
           note: 'One CVM runs on every node and serves storage for that host. Sizing here is an example; actual CVM sizing depends on the AOS release, node memory and enabled features.',
           extra: type === 'cvm' ? kv([['CVM IP (eth0)', (node(id) || {}).cvmIp], ['Internal (eth1)', '192.168.5.2'], ['Host side (virbr0)', '192.168.5.1']]) : '' };
       case 'cluster':
-        return { kind: 'Cluster', title: lab.cluster.name, obj: lab.cluster, fields: [F('name', 'Cluster name'), F('aos', 'AOS version'), F('hypervisor', 'Hypervisor', { ro: true }), F('rf', 'Redundancy factor', { opts: [[2, 'RF2 (tolerates 1 failure)'], [3, 'RF3 (tolerates 2, needs 5+ nodes)']], num: 1 }), F('vip', 'Cluster virtual IP'), F('dsip', 'Data services IP'), F('timezone', 'Time zone'), F('peAuth', 'Prism Element sign-in', { opts: [['Local admin only', 'Local admin only (directory on Prism Central)'], ['Directory users allowed', 'Directory users allowed on Prism Element']] })],
+        return { kind: 'Cluster', title: lab.cluster.name, obj: lab.cluster, fields: [F('name', 'Cluster name'), F('aos', 'AOS version'), F('hypervisor', 'Hypervisor', { ro: true }), F('ahv', 'AHV version'), F('foundation', 'Foundation version'), F('foundationIp', 'Foundation VM or laptop IP'), F('rf', 'Redundancy factor', { opts: [[2, 'RF2 (tolerates 1 failure)'], [3, 'RF3 (tolerates 2, needs 5+ nodes)']], num: 1 }), F('vip', 'Cluster virtual IP'), F('dsip', 'Data services IP'), F('timezone', 'Time zone'), F('peAuth', 'Prism Element sign-in', { opts: [['Local admin only', 'Local admin only (directory on Prism Central)'], ['Directory users allowed', 'Directory users allowed on Prism Element']] })],
           note: 'Renaming the cluster also renames the storage pool, user container and management subnet when they start with the old cluster name.' };
       case 'pc':
-        return { kind: 'Prism Central', title: lab.pc.name, obj: lab.pc, fields: [F('name', 'VM name'), F('deployment', 'Deployment', { opts: [['Single VM', 'Single VM'], ['Scale-out (3 VMs)', 'Scale-out (3 VMs)']] }), F('size', 'Size', { opts: [['Small', 'Small'], ['Large', 'Large'], ['X-Large', 'X-Large']] }), F('vcpu', 'vCPU', { num: 1 }), F('ramGB', 'Memory (GB)', { num: 1 }), F('ip', 'IP address'), F('fqdn', 'FQDN'), F('host', 'Runs on host', { opts: nodeOpts() })],
-          note: 'vCPU and memory are example values. Check the Prism Central sizing table for your pc release before deploying.',
+      {
+        const so = pcScale();
+        const f = [F('name', 'VM name'), F('deployment', 'Deployment', { opts: [['Single VM', 'Single VM'], ['Scale-out (3 VMs)', 'Scale-out (3 VMs, tolerates one VM failure)']] }),
+          F('size', 'Size', { opts: Object.keys(PC_SIZES).map((k) => [k, k + ' (' + PC_SIZES[k][0] + ' vCPU, ' + PC_SIZES[k][1] + ' GB, ' + PC_SIZES[k][2] + ' GB disk)']) }),
+          F('vcpu', so ? 'vCPU per VM' : 'vCPU', { num: 1 }), F('ramGB', so ? 'Memory per VM (GB)' : 'Memory (GB)', { num: 1 }), F('diskGB', so ? 'Disk per VM (GB)' : 'Disk (GB)', { num: 1 })];
+        if (so) f.push(F('vip', 'Virtual IP (users and clusters connect here)'), F('ip', 'VM 1 IP'), F('ip2', 'VM 2 IP'), F('ip3', 'VM 3 IP'), F('fqdn', 'FQDN (points to the virtual IP)'),
+          F('host', 'VM 1 host', { opts: nodeOpts() }), F('host2', 'VM 2 host', { opts: nodeOpts() }), F('host3', 'VM 3 host', { opts: nodeOpts() }));
+        else f.push(F('ip', 'IP address'), F('fqdn', 'FQDN'), F('host', 'Runs on host', { opts: nodeOpts() }));
+        return { kind: 'Prism Central', title: lab.pc.name, obj: lab.pc, fields: f,
+          note: 'Picking a size fills vCPU, memory and disk per VM. Published sizes differ slightly between pc releases; check the release notes for the release you deploy. Scale-out is not available for X-Small.',
+          onSet: (k, v) => {
+            if (k === 'size') {
+              if (v === 'X-Small' && pcScale()) { lab.pc.size = 'Small'; toast('X-Small cannot be scaled out; using Small'); v = 'Small'; }
+              const z = PC_SIZES[v]; if (z) { lab.pc.vcpu = z[0]; lab.pc.ramGB = z[1]; lab.pc.diskGB = z[2]; }
+              return true;
+            }
+            if (k === 'deployment') {
+              if (/^Scale-out/.test(v) && lab.nodes.length < 3) { lab.pc.deployment = 'Single VM'; toast('Scale-out needs at least 3 nodes'); }
+              else if (/^Scale-out/.test(v) && lab.pc.size === 'X-Small') { const z = PC_SIZES.Small; lab.pc.size = 'Small'; lab.pc.vcpu = z[0]; lab.pc.ramGB = z[1]; lab.pc.diskGB = z[2]; toast('X-Small cannot be scaled out; size changed to Small'); }
+              return true;
+            }
+            if (/^host[23]?$/.test(k)) { const hs = pcHosts(); if (new Set(hs).size < hs.length) toast('Put each Prism Central VM on a different host'); return true; }
+            return false;
+          },
           del: () => { lab.pc.deployed = false; }, delLabel: 'Remove Prism Central' };
+      }
       case 'vm': {
         const v = lab.vms.find((x) => x.id === id); if (!v) return null;
         return { kind: 'Virtual machine', title: v.name, obj: v, fields: [F('name', 'Name'), F('os', 'Guest OS'), F('vcpu', 'vCPU', { num: 1 }), F('ramGB', 'Memory (GB)', { num: 1 }), F('diskGB', 'Disk (GB)', { num: 1 }), F('network', 'Network', { opts: netOpts() }), F('host', 'Host', { opts: nodeOpts() })],
@@ -1112,6 +1159,7 @@
     lab.nodes = lab.nodes.filter((n) => n.id !== id);
     lab.vms.forEach((v) => { if (v.host === id) v.host = target.id; });
     if (lab.pc.host === id) lab.pc.host = target.id;
+    ['host2', 'host3'].forEach((k) => { if (lab.pc[k] === id) lab.pc[k] = ''; }); // normalize picks new hosts
     if (!lab.nodes.length) lab.pc.deployed = false;
     if (Number(lab.cluster.rf) === 3 && lab.nodes.length < 5) lab.cluster.rf = 2;
     fail.nodes.delete(id); fail.cvms.delete(id);
@@ -1271,6 +1319,135 @@
     $('#panel').innerHTML = h;
   }
 
+  /* ---------- Foundation export: cut sheet and install.nutanix.com style config ---------- */
+  const maskOf = (cidr) => { const b = Number(String(cidr || '').split('/')[1]); if (!(b >= 0 && b <= 32)) return ''; const m = b ? (~0 << (32 - b)) >>> 0 : 0; return [24, 16, 8, 0].map((sh) => (m >>> sh) & 255).join('.'); };
+  const ipNum = (ip) => { const p = String(ip || '').split('.').map(Number); return p.length === 4 && p.every((x) => x >= 0 && x <= 255 && Number.isInteger(x)) ? ((p[0] << 24) >>> 0) + (p[1] << 16) + (p[2] << 8) + p[3] : null; };
+  const inSubnet = (ip, cidr) => { const a = ipNum(ip), n = ipNum(String(cidr || '').split('/')[0]), b = Number(String(cidr || '').split('/')[1]); if (a === null || n === null || !(b >= 0 && b <= 32)) return false; const m = b ? (~0 << (32 - b)) >>> 0 : 0; return ((a & m) >>> 0) === ((n & m) >>> 0); };
+  // nodes grouped by chassis, with the Foundation node position (A, B, C, D) and rack unit
+  function foundationBlocks() {
+    const rk = rackLayout(), bi = rk.bi, out = [];
+    for (let b = 0; b * bi.n < lab.nodes.length; b++) {
+      const nodes = lab.nodes.slice(b * bi.n, b * bi.n + bi.n);
+      out.push({ n: b + 1, nodes: nodes.map((nd, k) => ({ nd, pos: 'ABCD'[k] || String(k + 1), ru: (rk.ruOf[nd.id] || 'not racked').split(',')[0] })) });
+    }
+    return out;
+  }
+  // Same layout as the configuration file from install.nutanix.com, so it can be imported in Foundation.
+  function foundationConfig() {
+    const nw = lab.network, sv = lab.services;
+    return { config: {
+      bond_mode: '', bond_lacp_rate: null, rdma_passthrough: false, ui_platform: 'nutanix_nx',
+      current_cvm_vlan_tag: nw.mgmtTagging === 'Tagged' ? String(nw.mgmtVlan) : '0',
+      hypervisor_netmask: maskOf(nw.mgmtSubnet), cvm_netmask: maskOf(nw.mgmtSubnet),
+      hypervisor_gateway: nw.mgmtGateway, cvm_gateway: nw.mgmtGateway,
+      ipmi_netmask: maskOf(nw.ipmiSubnet), ipmi_gateway: nw.ipmiGateway,
+      ui_skip_network_check: false,
+      clusters: [{ redundancy_factor: Number(lab.cluster.rf), timezone: lab.cluster.timezone, cluster_members: lab.nodes.map((n) => n.cvmIp),
+        cluster_name: lab.cluster.name, cluster_external_ip: lab.cluster.vip, cvm_ntp_servers: (sv.ntp || []).join(','), cvm_dns_servers: (sv.dns || []).join(',') }],
+      blocks: foundationBlocks().map((b) => ({ block_id: null, ui_block_id: '', nodes: b.nodes.map((x) => ({
+        node_position: x.pos, ipmi_ip: x.nd.ipmiIp, hypervisor_ip: x.nd.hostIp, cvm_ip: x.nd.cvmIp, hypervisor_hostname: x.nd.name, cvm_gb_ram: Number(lab.cvm.ramGB) })) }))
+    } };
+  }
+  // Things to fix before the cut sheet goes to an engineer: [level, title, detail]
+  function cutChecks() {
+    const out = [], nw = lab.network, add = (l, t, d) => out.push([l, t, d]);
+    if (lab.nodes.length < 3) add('bad', 'Fewer than 3 nodes', 'A standard cluster needs at least 3 nodes.');
+    const all = [];
+    lab.nodes.forEach((n) => { all.push([n.hostIp, n.name + ' AHV'], [n.cvmIp, n.name + ' CVM'], [n.ipmiIp, n.name + ' IPMI']); });
+    all.push([lab.cluster.vip, 'Cluster VIP'], [lab.cluster.dsip, 'Data services IP']);
+    if (pcUp()) (pcScale() ? [[lab.pc.vip, 'Prism Central VIP'], [lab.pc.ip, 'PC VM 1'], [lab.pc.ip2, 'PC VM 2'], [lab.pc.ip3, 'PC VM 3']] : [[lab.pc.ip, 'Prism Central']]).forEach((x) => all.push(x));
+    if (lab.cluster.foundationIp) all.push([lab.cluster.foundationIp, 'Foundation VM']);
+    const seen = {};
+    all.forEach(([ip, who]) => { if (!ip) return; if (seen[ip]) add('bad', 'Duplicate IP ' + ip, seen[ip] + ' and ' + who + ' use the same address.'); else seen[ip] = who; });
+    all.filter(([ip, who]) => ip && !/IPMI/.test(who)).forEach(([ip, who]) => { if (!inSubnet(ip, nw.mgmtSubnet)) add('warn', who + ' outside the management subnet', ip + ' is not in ' + nw.mgmtSubnet + '. Foundation expects hosts, CVMs and the cluster VIP on one subnet.'); });
+    lab.nodes.forEach((n) => { if (!inSubnet(n.ipmiIp, nw.ipmiSubnet)) add('warn', n.name + ' IPMI outside the IPMI subnet', n.ipmiIp + ' is not in ' + nw.ipmiSubnet + '.'); });
+    if (!lab.cluster.ahv) add('warn', 'AHV version not set', 'Set the AHV version in Cluster so the engineer downloads the right bundle.');
+    if (!lab.cluster.foundation) add('warn', 'Foundation version not set', 'Set the Foundation version in Cluster.');
+    if (/example/i.test(lab.cluster.aos)) add('warn', 'AOS version is an example', 'Set the exact AOS release in Cluster.');
+    if (lab.nodes.some((n) => /EXAMPLE/i.test(n.serial || ''))) add('warn', 'Example serial numbers', 'Replace the example serials with the real node serials so the engineer can match nodes to positions.');
+    if (pcUp() && pcScale() && new Set(pcHosts()).size < 3) add('bad', 'Prism Central VMs share a host', 'Put each scale-out VM on a different host.');
+    if (!out.length) add('ok', 'No problems found', 'Addresses are unique and in the right subnets.');
+    return out;
+  }
+  function cutSheetHtml() {
+    const c = lab.cluster, nw = lab.network, sv = lab.services, hw = lab.hardware, two = nw.layout === '2x2', plan = portPlan();
+    const e = esc, row = (k, v) => `<tr><th>${e(k)}</th><td>${e(v == null || v === '' ? 'not set' : v)}</td></tr>`;
+    const kvt = (rows) => '<table class="kv">' + rows.map((r) => row(r[0], r[1])).join('') + '</table>';
+    const swN = (id) => (lab.switches.find((x) => x.id === id) || {}).name || id;
+    const upl = (nd) => {
+      const f = two ? [['torA', 'torAPort'], ['torB', 'torBPort'], ['torA', 'torAPort2'], ['torB', 'torBPort2']] : [['torA', 'torAPort'], ['torB', 'torBPort']];
+      return f.map((x, k) => (plan && plan.ports[k] ? plan.ports[k].name : 'Port ' + (k + 1)) + ' to ' + swN(x[0]) + ' ' + nd[x[1]]).join('<br>');
+    };
+    const mgmtV = nw.mgmtTagging === 'Tagged' ? 'VLAN ' + nw.mgmtVlan + ' (tagged)' : 'VLAN ' + nw.mgmtVlan + ' native (untagged)';
+    const vmV = (vs) => nw.vmNetworks.filter((v) => !v.mgmt && (!two || v.vs === vs)).map((v) => v.vlan);
+    let nodes = '';
+    foundationBlocks().forEach((b) => b.nodes.forEach((x) => {
+      const n = x.nd;
+      nodes += `<tr><td>${b.n}</td><td>${e(x.pos)}</td><td>${e(x.ru)}</td><td><b>${e(n.name)}</b></td><td>${e(n.serial)}</td><td class="m">${e(n.hostIp)}</td><td class="m">${e(n.cvmIp)}</td><td class="m">${e(n.ipmiIp)}</td><td class="m">${upl(n)}</td><td class="m">${e(swN('oob'))} ${e(n.oobPort)}</td><td class="chk"></td></tr>`;
+    }));
+    const pc = !pcUp() ? '<p>Prism Central is not part of this build.</p>' : kvt([['Deployment', pcScale() ? 'Scale-out, 3 VMs (tolerates one VM failure)' : 'Single VM'], ['Size', lab.pc.size],
+      [pcScale() ? 'Per VM' : 'Resources', lab.pc.vcpu + ' vCPU, ' + lab.pc.ramGB + ' GB memory, ' + lab.pc.diskGB + ' GB disk'], ['Name', lab.pc.name], ['FQDN', lab.pc.fqdn]].concat(pcScale()
+      ? [['Virtual IP', lab.pc.vip], ['VM 1', lab.pc.ip + ' on ' + ((node(lab.pc.host) || {}).name || '?')], ['VM 2', lab.pc.ip2 + ' on ' + ((node(lab.pc.host2) || {}).name || '?')], ['VM 3', lab.pc.ip3 + ' on ' + ((node(lab.pc.host3) || {}).name || '?')]]
+      : [['IP', lab.pc.ip], ['Host', (node(lab.pc.host) || {}).name || '?']]).concat([['Netmask / gateway', maskOf(nw.mgmtSubnet) + ' / ' + nw.mgmtGateway], ['DNS / NTP', (sv.dns || []).join(', ') + ' / ' + (sv.ntp || []).join(', ')]]));
+    const checks = cutChecks().filter((x) => x[0] !== 'ok');
+    const swRows = [
+      [swN('torA') + ' and ' + swN('torB'), 'Node data ports', two ? `vs0 ports: ${mgmtV}` + '<br>vs1 ports: VLANs ' + (vmV('vs1').join(', ') || 'none') : `${mgmtV}` + (vmV('vs0').length ? '<br>plus tagged VLANs ' + vmV('vs0').join(', ') : ''), 'Bond ' + e(nw.bondMode) + (two ? ' (vs0), ' + e(nw.vmBondMode) + ' (vs1)' : '') + (/lacp|balance-tcp/i.test(nw.bondMode + nw.vmBondMode) ? '. LACP on the switch' : '. No LACP; plain trunk ports') + '. MTU ' + nw.mtu],
+      [swN('oob'), 'IPMI ports', 'VLAN ' + nw.ipmiVlan + ' access', 'One port per node, 1GbE']
+    ];
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${e(c.name)} Foundation cut sheet</title><style>
+      body{font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:#1d1d1f;margin:28px;}
+      h1{font-size:24px;letter-spacing:-.02em;margin:0} h2{font-size:15px;margin:22px 0 6px;padding-bottom:4px;border-bottom:1px solid #d2d2d7}
+      .sub{color:#6e6e73;margin:2px 0 0} .grid{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+      table{border-collapse:collapse;width:100%} th,td{text-align:left;padding:4px 6px;border-bottom:1px solid #ececf0;vertical-align:top}
+      table.kv th{width:42%;color:#6e6e73;font-weight:500} .m{font-family:"SF Mono",ui-monospace,Consolas,monospace;font-size:12px}
+      table.nodes th{font-size:11.5px;color:#6e6e73;font-weight:600} .chk{width:40px;border-left:1px solid #ececf0}
+      .warn{background:#fff8e6;border-radius:8px;padding:8px 12px;margin:10px 0} .warn li{margin:2px 0}
+      ul.pre{padding-left:0;list-style:none} ul.pre li{padding:3px 0 3px 24px;position:relative} ul.pre li:before{content:"";position:absolute;left:0;top:5px;width:12px;height:12px;border:1.5px solid #6e6e73;border-radius:3px}
+      .foot{color:#6e6e73;font-size:11.5px;margin-top:22px} .bar{margin:0 0 14px} .bar button{font:inherit;background:#7855FA;color:#fff;border:0;border-radius:980px;padding:6px 14px;cursor:pointer}
+      @media print{body{margin:12mm} .bar{display:none} h2{break-after:avoid} tr{break-inside:avoid}}
+    </style></head><body>
+    <div class="bar"><button onclick="window.print()">Print or save as PDF</button></div>
+    <h1>${e(c.name)}: Foundation cut sheet</h1>
+    <p class="sub">${lab.nodes.length} x ${e(hw.model)}, AHV, RF${e(c.rf)}${isExt() ? ', external storage (' + e(extV().short) + ')' : ''}. Prepared ${new Date().toISOString().slice(0, 10)}. Credentials are not on this sheet; get them through the usual secure channel.</p>
+    ${checks.length ? '<div class="warn"><b>Open items</b><ul>' + checks.map((x) => `<li><b>${e(x[1])}.</b> ${e(x[2])}</li>`).join('') + '</ul></div>' : ''}
+    <div class="grid"><div><h2>Software</h2>${kvt([['AOS', c.aos], ['AHV', c.ahv], ['Foundation', c.foundation], ['Foundation VM or laptop IP', c.foundationIp]])}
+    <h2>Cluster</h2>${kvt([['Cluster name', c.name], ['Cluster virtual IP', c.vip], ['Data services IP', c.dsip + ' (set in Prism after creation)'], ['Redundancy factor', 'RF' + c.rf], ['Time zone', c.timezone], ['CVM', lab.cvm.vcpu + ' vCPU, ' + lab.cvm.ramGB + ' GB memory']])}</div>
+    <div><h2>Networks</h2>${kvt([['Management (AHV, CVM)', nw.mgmtSubnet + ', ' + mgmtV], ['Netmask / gateway', maskOf(nw.mgmtSubnet) + ' / ' + nw.mgmtGateway], ['CVM VLAN tag in Foundation', nw.mgmtTagging === 'Tagged' ? String(nw.mgmtVlan) : '0 (untagged)'], ['IPMI', nw.ipmiSubnet + ', VLAN ' + nw.ipmiVlan], ['IPMI netmask / gateway', maskOf(nw.ipmiSubnet) + ' / ' + nw.ipmiGateway], ['Virtual switch and bond', two ? 'vs0 ' + nw.bondMode + ' (host and CVM), vs1 ' + nw.vmBondMode + ' (VMs)' : 'vs0 ' + nw.bondMode], ['MTU', nw.mtu], ['DNS', (sv.dns || []).join(', ')], ['NTP', (sv.ntp || []).join(', ')]])}</div></div>
+    <h2>Nodes</h2><table class="nodes"><tr><th>Block</th><th>Pos</th><th>RU</th><th>Host name</th><th>Serial</th><th>AHV host</th><th>CVM</th><th>IPMI</th><th>Data uplinks</th><th>OOB</th><th>Done</th></tr>${nodes}</table>
+    <h2>Switch ports (for the network team)</h2><table class="nodes"><tr><th>Switch</th><th>Ports</th><th>VLANs</th><th>Notes</th></tr>${swRows.map((r) => `<tr><td>${e(r[0])}</td><td>${e(r[1])}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('')}</table>
+    <div class="grid"><div><h2>Prism Central</h2>${pc}</div>
+    <div><h2>After Foundation</h2>${kvt([['Directory', sv.directory + ' (' + sv.directoryTarget + ')'], ['Prism Element sign-in', c.peAuth], ['SMTP', sv.smtp], ['Syslog', sv.syslog], ['LCM source', sv.lcmSource], ['HTTP proxy', sv.proxy], ['Storage', isExt() ? lab.storage.ext.name + ' (' + extV().short + ', ' + extV().protocol + ')' : lab.storage.poolName + '; containers ' + lab.storage.containers.map((x) => x.name).join(', ')]])}</div></div>
+    <h2>Before Foundation</h2><ul class="pre">
+      <li>Nodes racked, cabled as above, and powered on; IPMI reachable from the Foundation VM or laptop.</li>
+      <li>Switch ports configured with the VLANs above; the management VLAN carries IPv6 link-local traffic so Foundation can discover the nodes.</li>
+      <li>All addresses on this sheet reserved and not answering ping; DNS records created for the hosts${pcUp() ? ' and Prism Central' : ''}.</li>
+      <li>DNS and NTP servers reachable from the management subnet.</li>
+      <li>AOS, AHV and Foundation versions match this sheet and the Nutanix compatibility matrix; bundles downloaded.</li>
+      <li>Foundation configuration file (exported with this sheet) loaded in Foundation and checked against this sheet.</li>
+    </ul>
+    <p class="foot">Generated by the Nutanix Build Lab (ntnxconfig.io). Check every value against the approved design before use. Not affiliated with Nutanix, Inc.</p>
+    </body></html>`;
+  }
+  function openCutPanel() {
+    lastList = null;
+    const ch = cutChecks();
+    let h = '<div class="kind">Export</div><h3>Foundation cut sheet</h3>';
+    h += '<p class="small muted" style="margin:4px 0 10px">A printable sheet with everything the engineer needs on site, and a Foundation configuration file in the same layout as install.nutanix.com.</p>';
+    h += '<ul class="results" style="margin:0 0 12px">' + ch.map((x) => `<li class="${x[0]}"><b>${esc(x[1])}</b>${esc(x[2])}</li>`).join('') + '</ul>';
+    h += '<div class="panel-actions"><button class="btn primary" data-act="cutOpen">Open cut sheet</button><button class="btn" data-act="cutJson">Download Foundation config</button></div>';
+    h += '<p class="small muted" style="margin-top:12px">Set the AOS, AHV and Foundation versions and the Foundation VM IP in Cluster. Real client details stay in this browser; send the cut sheet or the exported file, not a share link.</p>';
+    $('#panel').innerHTML = h;
+  }
+  function cutOpen() {
+    const url = URL.createObjectURL(new Blob([cutSheetHtml()], { type: 'text/html' }));
+    const w = window.open(url, '_blank'); if (!w) toast('Allow pop-ups for this site to open the cut sheet');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  function cutJson() {
+    const blob = new Blob([JSON.stringify(foundationConfig(), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (lab.cluster.name || 'cluster') + '-foundation.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
   /* ---------- render ---------- */
   function renderSummary() {
     const c = clusterNums();
@@ -1283,7 +1460,7 @@
       ['hardware', 'hw', 'Memory', fmt(c.ramTotal / 1024, 2) + ' TB'],
       ...(isExt() ? [['extstore', 'ext', 'Storage', extV().short + ' (' + extV().protocol + ')'], ['extstore', 'ext', 'Presented', fmt(c.usable) + ' TB']]
         : [['pool', 'pool', 'Raw', fmt(c.raw) + ' TB'], ['pool', 'pool', 'Usable est.', fmt(c.usable) + ' TB']]),
-      ['pc', 'pc', 'Prism Central', pcUp() ? lab.pc.ip : 'not deployed'],
+      ['pc', 'pc', 'Prism Central', pcUp() ? (pcScale() ? lab.pc.vip + ' (3 VMs)' : lab.pc.ip) : 'not deployed'],
       [null, null, 'VMs', lab.vms.length]
     ].map((x) => `<span class="chip"${x[0] ? ` data-type="${x[0]}" data-id="${x[1]}"` : ''}>${esc(x[2])}: <b>${esc(x[3])}</b></span>`).join('');
   }
@@ -1298,7 +1475,7 @@
   function onPick(e) {
     const act = e.target.closest('[data-act]');
     if (act) {
-      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, stHci: () => setStorageMode('hci'), netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
+      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, cutOpen, cutJson, stHci: () => setStorageMode('hci'), netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
       return;
     }
     if (e.target.closest('[data-fail]')) return;
@@ -1330,6 +1507,7 @@
       f.text().then((txt) => { const l = JSON.parse(txt); if (!valid(l)) throw new Error('not a lab file'); lab = normalize(l); sel = null; save(); render(true); toast('Lab imported'); }).catch(() => toast('That file is not a Nutanix Build Lab export'));
       e.target.value = '';
     };
+    $('#btnCut').onclick = () => { sel = null; render(false); openCutPanel(); };
     $('#btnShare').onclick = () => {
       const url = location.origin + location.pathname + '#lab=' + btoa(unescape(encodeURIComponent(JSON.stringify(lab))));
       (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('Share link copied'), () => { prompt('Copy this link', url); });
