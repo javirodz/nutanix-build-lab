@@ -24,6 +24,7 @@ Inspired by the NSX Build Lab at vconfig.pl.
 - The left menu works like the NSX Build Lab: start from an **Empty lab** or a **Completed example**, then pick an object type (nodes, switches, cluster, storage, networking, management, VMs) to open its view and list its objects in the side panel. The counts show how many of each exist.
 - **Add-ons** (Flow Virtual Networking, Flow Network Security, Files, Objects, NDB, NKP, disaster recovery) are listed as coming soon.
 
+- **Tour** (top right) walks through the menu, summary bar, physical view, rear panel, networking, storage, failure scenarios and the share tools in about a minute. It only switches views; it never changes the lab.
 - Click any object to open its settings in the side panel. Changes save to the browser automatically.
 - **Share link** copies a URL that contains the full lab, so someone else opens the same design.
 - **Export / Import** saves or loads the lab as JSON.
@@ -66,6 +67,7 @@ public/legal.html        privacy notice and terms of use (linked from the footer
 public/css/style.css     light and dark theme, layout
 public/css/glass.css     frosted-glass layer over the background photo (remove its <link> in index.html to turn it off)
 public/img/bg.jpg        blurred server-aisle background behind the glass
+public/js/tour.js        the quick tour behind the Tour button
 public/js/rear.js        rear panel layouts per NX model
 public/img/rear/         rear panel artwork per NX model (exported from art/rear)
 art/rear/                draw.io source for the rear panel artwork (not deployed)

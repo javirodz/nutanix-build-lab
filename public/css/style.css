@@ -312,3 +312,19 @@ svg.rear.art .p-off { fill: #0f0f10; stroke: #8e8e93; }
   * { transition: none !important; }
 }
 .seg { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+
+/* quick tour (js/tour.js) */
+.tour { position: fixed; inset: 0; z-index: 60; }
+.tour-shade { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); }
+.tour.has-spot .tour-shade { background: transparent; }
+.tour-spot { position: fixed; display: none; border-radius: 18px; pointer-events: none; box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgba(0, 0, 0, .55); transition: top .25s ease, left .25s ease, width .25s ease, height .25s ease; }
+.tour.has-spot .tour-spot { display: block; }
+.tour-card { position: fixed; width: 380px; max-width: calc(100vw - 24px); background: #fff; color: var(--ink); border-radius: 18px; padding: 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+[data-theme="dark"] .tour-card { background: #1c1c1e; } /* solid: the glass surface is see-through */
+.tour-card h2 { font-size: 18px; letter-spacing: -.01em; margin: 2px 0 8px; }
+.tour-card #tourText { font-size: 14px; line-height: 1.5; margin: 0; }
+.tour-count { font-size: 12px; color: var(--muted); margin: 0; }
+.tour-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.tour-actions .spacer { flex: 1; }
+.tour-actions .btn:disabled { opacity: .4; }
+@media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }
