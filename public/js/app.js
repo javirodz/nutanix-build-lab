@@ -332,14 +332,17 @@
         inner += `<circle cx="${nx + 9}" cy="${ny + 8}" r="3" class="${down ? 'led-bad' : 'led-ok'}"/>`;
         inner += T(nx + 17, ny + 12, n.name, 't-small t-title');
         const drives = isExt() ? 0 : nodeDrives(), wide = bi.u === 1 && bi.n === 1;
-        if (isExt()) inner += T(nx + nw - 6, ny + 12, 'boot only', 't-muted t-small', 'end');
+        // A right-hand note only fits beside the host name in wide slots; narrow 2U2N or 2U4N slots put it on a second line.
+        const besideName = (txt) => nw - 17 - n.name.length * 6.5 - 8 >= txt.length * 5.5;
+        const note = (txt) => besideName(txt) ? T(nx + nw - 6, ny + 12, txt, 't-muted t-small', 'end') : (nh >= 28 ? T(nx + 17, ny + 25, txt, 't-muted t-small') : '');
+        if (isExt()) inner += note('boot only');
         const bw = wide ? 10 : 8, bhh = wide ? 12 : 8, sx = wide ? 13 : 10, sy = wide ? 14 : 10;
         const bx0 = wide ? nx + 105 : nx + 5, by0 = wide ? ny + 2 : ny + 15;
         const cols = Math.max(1, Math.floor(((wide ? nw - 110 : nw - 8)) / sx));
         const rows = Math.max(1, Math.floor((ny + nh - by0 + 1) / sy));
         const shown = Math.min(drives, cols * rows);
         for (let d = 0; d < shown; d++) inner += `<rect x="${bx0 + (d % cols) * sx}" y="${by0 + Math.floor(d / cols) * sy}" width="${bw}" height="${bhh}" rx="1.5" class="bay${d >= lab.hardware.diskCount ? ' hdd' : ''}"/>`;
-        if (drives > shown) inner += T(nx + nw - 4, ny + 12, '+' + (drives - shown), 't-muted t-small', 'end');
+        if (drives > shown) inner += besideName('+' + (drives - shown)) ? T(nx + nw - 4, ny + 12, '+' + (drives - shown), 't-muted t-small', 'end') : '';
         s += G('node', n.id, inner);
       });
     });
