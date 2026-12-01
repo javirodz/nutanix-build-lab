@@ -62,6 +62,7 @@ To run it locally, open `public/index.html` in a browser, or serve the `public/`
 ```
 wrangler.jsonc           Cloudflare deployment settings
 public/index.html        page shell, toolbar and tabs
+public/legal.html        privacy notice and terms of use (linked from the footer)
 public/css/style.css     light and dark theme, layout
 public/css/glass.css     frosted-glass layer over the background photo (remove its <link> in index.html to turn it off)
 public/img/bg.jpg        blurred server-aisle background behind the glass
