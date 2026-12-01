@@ -134,5 +134,8 @@
       I('aiom', 'AIOM', 0.453, 0.86, 0.163, 0.12, { id: 'AIOM', ports: 2 })
     ]), notes: 'NIC numbering across slots 5, 6, 7, 8 and 13, and the left-to-right PSU order, are assumptions; the system specifications number the slots but not the NICs.' };
   })();
+  // Chassis artwork drawn behind the live port layer. Source files are in art/rear (draw.io);
+  // tools/rear-art.js creates the starting drawing for a new model.
+  Object.keys(L).forEach((m) => { L[m].art = 'img/rear/' + m + '.svg'; });
   window.NBL_REAR = L;
 })();

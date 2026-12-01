@@ -291,6 +291,15 @@ svg .p-off { fill: var(--surface); }
 svg .p-a { fill: var(--link-a); }
 svg .p-b { fill: var(--link-b); }
 .rearwrap { margin-top: 6px; overflow-x: auto; }
+/* rear panel over chassis artwork (public/img/rear): only state is drawn on top */
+svg.rear.art .r-hit { fill: transparent; }
+svg.rear.art .r-card-on { fill: var(--infra); fill-opacity: .28; stroke: var(--infra); stroke-width: 1.5; }
+svg.rear.art .r-gpu-on { fill: var(--cvm); fill-opacity: .28; stroke: var(--cvm); stroke-width: 1.5; }
+svg.rear.art .r-ipmi-on { fill: none; stroke: var(--ipmi); stroke-width: 2; }
+svg.rear.art .r-area { stroke: rgba(255, 255, 255, .18); }
+svg.rear.art .r-empty { fill: #000; fill-opacity: .55; stroke: rgba(255, 255, 255, .18); stroke-dasharray: 4 3; }
+svg.rear.art text { fill: #f5f5f7; stroke: #1c1c1e; stroke-width: 2.5px; stroke-linejoin: round; paint-order: stroke; }
+svg.rear.art .p-off { fill: #0f0f10; stroke: #8e8e93; }
 
 /* support link */
 .kofi { display: inline-flex; align-items: center; background: var(--accent); color: #fff; border-radius: 980px; padding: 6px 14px; font-size: 13px; text-decoration: none; transition: background .2s ease; }

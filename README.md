@@ -19,7 +19,7 @@ Inspired by the NSX Build Lab at vconfig.pl.
 ## Using it
 
 - **Node type** (Physical section) picks the NX platform for the whole cluster. The CPU, memory, storage, NIC and GPU options follow that model's Nutanix specification sheet, and the rack view draws the real form factor (1U1N, 2U1N, 2U2N, 2U4N, 4U1N) with rack space and power per block. A model number decoder explains each digit of the name.
-- The Physical view shows the **rear panel** of the selected block (click a node in the rack to switch blocks), traced from the back panel figures in the Nutanix system specifications. Installed NIC cards, cabled ports and the switch port each one lands on are highlighted, and the Network view labels each host uplink with its real port (for example NIC1-1 or AIOM-2). Layouts are schematic, not to scale.
+- The Physical view shows the **rear panel** of the selected block (click a node in the rack to switch blocks), drawn from the back panel figures in the Nutanix system specifications. Installed NIC cards, cabled ports and the switch port each one lands on are highlighted, and the Network view labels each host uplink with its real port (for example NIC1-1 or AIOM-2). Drawings are approximate, not to scale.
 
 - The left menu works like the NSX Build Lab: start from an **Empty lab** or a **Completed example**, then pick an object type (nodes, switches, cluster, storage, networking, management, VMs) to open its view and list its objects in the side panel. The counts show how many of each exist.
 - **Add-ons** (Flow Virtual Networking, Flow Network Security, Files, Objects, NDB, NKP, disaster recovery) are listed as coming soon.
@@ -29,6 +29,24 @@ Inspired by the NSX Build Lab at vconfig.pl.
 - **Export / Import** saves or loads the lab as JSON.
 - Starting from an empty lab or an example replaces the current lab. Use **Undo** in the message that appears to go back.
 - **Theme** switches between light and dark. New visitors start in dark, where the glass look reads best.
+
+## Rear panel artwork
+
+Each NX model has a chassis drawing (PSUs, PCIe brackets, RJ45, USB, VGA and so on) that the site shows behind the live layer. The live layer is drawn by `app.js` at the positions in `public/js/rear.js`: labels, installed cards, cabled ports, switch ports and hover names. The artwork itself has no text.
+
+| File | What it is |
+|---|---|
+| `art/rear/<model>.drawio` | Editable source. Open it in draw.io (desktop app or app.diagrams.net). Each part is a named group; the chassis background is locked. |
+| `public/img/rear/<model>.svg` | What the site loads. |
+| `tools/rear-art.js` | Creates the starting drawing for each model from `rear.js`. |
+
+To change a drawing:
+
+1. Open `art/rear/<model>.drawio` and edit it. Keep every part inside the chassis rectangle, and keep the PCIe, AIOM, LOM and IPMI parts where they are (the site draws ports and highlights at those positions). Detail inside a part, colors and extra shapes are free to change. Do not add text; the site draws the labels.
+2. File > Export as > SVG. Set Border width to 0, leave Selection only unchecked, and keep a transparent background off.
+3. Save the export over `public/img/rear/<model>.svg`, commit both files and push.
+
+For a new model, add its layout to `rear.js`, then run `node tools/rear-art.js` to create its two files (models that already have a `.drawio` file are skipped; `--force` rewrites all of them and discards hand edits).
 
 ## Hosting on Cloudflare
 
@@ -48,6 +66,9 @@ public/css/style.css     light and dark theme, layout
 public/css/glass.css     frosted-glass layer over the background photo (remove its <link> in index.html to turn it off)
 public/img/bg.jpg        blurred server-aisle background behind the glass
 public/js/rear.js        rear panel layouts per NX model
+public/img/rear/         rear panel artwork per NX model (exported from art/rear)
+art/rear/                draw.io source for the rear panel artwork (not deployed)
+tools/rear-art.js        creates the starting rear panel artwork
 public/js/platforms.js   NX platform data extracted from the Nutanix specification sheets and system specifications
 public/js/sample.js      the sample lab presets (all values are examples)
 public/js/app.js         views, editor panel, calculations, share/export

@@ -157,7 +157,9 @@
     const areas = rl.nodes || [{ n: 'A', x: 0, y: 0, w: 1, h: 1 }];
     const single = areas.length === 1;
     const its = rl.items || rl.node;
-    let s = `<svg class="diagram rear" viewBox="0 -18 ${W} ${H + 40}"><rect x="0" y="0" width="${W}" height="${H}" rx="5" class="rearbox"/>`;
+    const art = rl.art;
+    let s = `<svg class="diagram rear${art ? ' art' : ''}" viewBox="0 -18 ${W} ${H + 40}">` +
+      (art ? `<image href="${esc(art)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/>` : `<rect x="0" y="0" width="${W}" height="${H}" rx="5" class="rearbox"/>`);
     const tt = (t) => `<title>${esc(t)}</title>`;
     function ports(it, X, Y, Wd, Ht, nd, n) {
       let out = '';
@@ -181,9 +183,9 @@
       const X = (a.x + it.x * a.w) * W, Y = (a.y + it.y * a.h) * H, Wd = it.w * a.w * W, Ht = it.h * a.h * H;
       const used = plan && nd && plan.used.includes(it);
       let cls = 'r-misc', body = '', label = it.l;
+      const gpu = it.k === 'slot' && !it.nic && /GPU/.test(it.l) && lab.hardware.gpu && lab.hardware.gpu !== 'None';
       if (it.k === 'psu') cls = it.empty ? 'r-slot' : 'r-psu';
       else if (it.k === 'slot') {
-        const gpu = !it.nic && /GPU/.test(it.l) && lab.hardware.gpu && lab.hardware.gpu !== 'None';
         cls = used ? 'r-card' : (gpu ? 'r-gpu' : 'r-slot');
         if (used) body = ports(it, X, Y, Wd, Ht, nd, plan.per);
       } else if (it.k === 'aiom' || it.k === 'lom') {
@@ -193,12 +195,13 @@
         cls = nd ? 'r-ipmi' : 'r-misc';
         if (nd && single) body = `<text x="${X + Wd / 2}" y="${Y - 4}" class="t-mono" text-anchor="middle" style="font-size:9px">${esc(swName('oob') + ' ' + nd.oobPort)}</text>`;
       }
-      let t = `<g>${tt(it.l + (it.note ? '. ' + it.note : ''))}<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="${cls}"/>`;
-      if (it.k === 'psu' && !it.empty) {
-        // IEC C14 inlet: shell, keyed receptacle and three pins (drawn on a 73 x 53 grid)
-        const iw = Math.min(Wd * 0.34, 30), ih = Math.min(Ht * 0.62, iw * 53 / 73);
-        t += `<svg x="${X + Wd * 0.58}" y="${Y + (Ht - ih) / 2}" width="${iw}" height="${ih}" viewBox="0 0 73 53" class="r-inlet"><rect width="73" height="53" rx="3" fill="#535353"/><path d="M14 6H59Q66 6 66 13V35L54 47H19L6 35V13Q6 6 14 6Z" fill="#292929"/><rect x="17" y="18" width="5" height="9" fill="#9a9a9a"/><rect x="51" y="18" width="5" height="9" fill="#9a9a9a"/><rect x="34" y="28" width="6" height="8" fill="#9a9a9a"/></svg>`;
-      }
+      let t = `<g>${tt(it.l + (it.note ? '. ' + it.note : ''))}`;
+      if (art) { // the artwork draws the hardware; only state goes on top of it
+        t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="r-hit"/>`;
+        if (it.k === 'slot' && used) t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="r-card-on"/>`;
+        else if (gpu) t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="r-gpu-on"/>`;
+        else if (it.k === 'ipmi' && nd) t += `<rect x="${X - 1}" y="${Y - 1}" width="${Wd + 2}" height="${Ht + 2}" rx="3" class="r-ipmi-on"/>`;
+      } else t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="${cls}"/>`;
       const fs = Wd > 120 ? 10 : 9;
       if (Wd > 34 && Ht > 12 && !it.vertical) t += `<text x="${X + 4}" y="${Y + fs + 2}" class="t-small" style="font-size:${fs}px">${esc(Wd < 70 ? label.split(' ')[0] : label)}</text>`;
       if (it.vertical) t += `<text x="${X + Wd / 2}" y="${Y + 12}" class="t-small" text-anchor="middle" style="font-size:9px">${esc(label.replace(/^Slot (\d+).*/, '$1'))}</text>`;
@@ -207,8 +210,8 @@
     (rl.shared || []).forEach((it) => { s += item(it, { x: 0, y: 0, w: 1, h: 1 }, null); });
     areas.forEach((a) => {
       const nd = blockNodes['ABCD'.indexOf(a.n)];
-      if (rl.nodes) s += `<rect x="${a.x * W + 2}" y="${a.y * H + 2}" width="${a.w * W - 4}" height="${a.h * H - 4}" rx="3" class="r-area${nd ? '' : ' empty'}"/>` + T(a.x * W + a.w * W - 6, a.y * H + 14, 'Node ' + a.n + (nd ? ': ' + nd.name : ' (empty)'), 't-small t-title', 'end');
-      if (rl.nodes && !nd) return;
+      if (rl.nodes && !(art && !nd)) s += `<rect x="${a.x * W + 2}" y="${a.y * H + 2}" width="${a.w * W - 4}" height="${a.h * H - 4}" rx="3" class="r-area${nd ? '' : ' empty'}"/>` + T(a.x * W + a.w * W - 6, a.y * H + 14, 'Node ' + a.n + (nd ? ': ' + nd.name : ' (empty)'), 't-small t-title', 'end');
+      if (rl.nodes && !nd) { if (art) s += `<rect x="${a.x * W + 2}" y="${a.y * H + 2}" width="${a.w * W - 4}" height="${a.h * H - 4}" rx="3" class="r-empty"/>` + T(a.x * W + a.w * W - 6, a.y * H + 14, 'Node ' + a.n + ' (empty)', 't-small t-title', 'end'); return; }
       its.forEach((it) => { s += item(it, a, nd || null); });
     });
     return s + '</svg>';
@@ -380,9 +383,9 @@
       const bn = lab.nodes.slice(b * npb, b * npb + npb);
       const plan = portPlan();
       rear = `<div class="rearwrap"><h3 style="margin:16px 0 2px">${rl.frontIO ? 'I/O panel (front of chassis)' : 'Rear panel'}: ${esc(pl.model)}, block ${b + 1} (${esc(bn.map((x) => x.name).join(', '))})</h3>` +
-        `<p class="muted" style="margin:0 0 6px">Schematic traced from the back panel figure in the Nutanix system specifications; not to scale. Hover a component for its name. ${npb > 1 || lab.nodes.length > 1 ? 'Click a node in the rack to show its block. ' : ''}${rl.frontIO ? 'This model has its I/O ports on the front. ' : ''}</p>` +
+        `<p class="muted" style="margin:0 0 6px">Drawn from the back panel figure in the Nutanix system specifications; approximate, not to scale. Hover a component for its name. ${npb > 1 || lab.nodes.length > 1 ? 'Click a node in the rack to show its block. ' : ''}${rl.frontIO ? 'This model has its I/O ports on the front. ' : ''}</p>` +
         rearSVG(pl, rl, bn) +
-        `<div class="legend"><span><i style="background:var(--link-a)"></i>Cabled to TOR-A</span><span><i style="background:var(--link-b)"></i>Cabled to TOR-B</span><span><i style="background:var(--ipmi)"></i>Cabled to OOB (IPMI)</span><span><i style="background:var(--infra-soft);border:1px solid var(--infra)"></i>Card installed</span><span><i style="border:1px dashed var(--muted)"></i>Empty slot</span></div>` +
+        `<div class="legend"><span><i style="background:var(--link-a)"></i>Cabled to TOR-A</span><span><i style="background:var(--link-b)"></i>Cabled to TOR-B</span><span><i style="background:var(--ipmi)"></i>Cabled to OOB (IPMI)</span><span><i style="background:var(--infra-soft);border:1px solid var(--infra)"></i>Card installed</span><span><i style="${rl.art ? 'background:#48484a;border:1px solid #0f0f10' : 'border:1px dashed var(--muted)'}"></i>Empty slot</span></div>` +
         (plan ? `<p class="muted" style="font-size:12.5px;margin:0">Data uplinks: ${esc(plan.ports.map((q) => q.name).join(', '))}. ${plan.kind === 'aiom' ? 'AIOM ports are used for data; AIOM port 1 is shared with IPMI.' : (plan.used.length > 1 ? 'Each bond spans two NIC cards, so a card failure does not take down a bond.' : 'Both uplinks are on NIC 1; pick four uplinks or a second card for card-level redundancy.')}${plan.ports.some((q) => q.extra) ? ' The AIOM has only two ports, so NIC 1 carries the second bond.' : ''} ${rl.notes ? esc(rl.notes) : ''}</p>` : '') + '</div>';
     }
     return head('Physical view', `${lab.nodes.length} ${esc(hw.model)} node${lab.nodes.length === 1 ? '' : 's'}${pl ? ' (' + esc(pl.formFactor) + ')' : ''}, two data top-of-rack switches and one out-of-band switch for IPMI. ${lab.network.layout === '2x2' ? 'Each node has two data uplinks to each ToR (one per bond)' : 'Each node has one data uplink to each ToR'} and one BMC link to the OOB switch.`, '<button class="btn" data-act="addNode">Add node</button>') +
