@@ -1126,6 +1126,7 @@
   function addNet() {
     const id = 'net-' + Date.now().toString(36);
     const vlan = Math.max(99, ...lab.network.vmNetworks.map((n) => Number(n.vlan) || 0)) + 10;
+    netTab = 'subnets';
     lab.network.vmNetworks.push({ id, name: 'VM-Net-' + vlan, vlan, subnet: `10.10.${vlan % 255}.0/24`, gateway: `10.10.${vlan % 255}.1`, vs: lab.network.layout === '2x2' ? 'vs1' : 'vs0' });
     save(); render(); openEditor('vmnet', id);
   }
@@ -1136,6 +1137,7 @@
   }
   function addMgmtSubnet() {
     if (lab.network.vmNetworks.some((v) => v.mgmt)) { toast('A management VLAN subnet already exists'); return; }
+    netTab = 'subnets';
     lab.network.vmNetworks.unshift({ id: 'net-mgmt', name: lab.cluster.name + '-Mgmt', mgmt: true, subnet: lab.network.mgmtSubnet, gateway: lab.network.mgmtGateway, vs: 'vs0' });
     save(); render(); openEditor('vmnet', 'net-mgmt');
   }
@@ -1155,6 +1157,7 @@
   /* ---------- sidebar ---------- */
   let menuSel = 'rack';
   let lastList = null;
+  let netTab = 'vswitches'; // which list the Networking panel shows: 'vswitches' or 'subnets'
   function menu() {
     const two = lab.network.layout === '2x2';
     return [
@@ -1170,8 +1173,7 @@
       { g: 'Storage', items: [
         { id: 'storage', icon: '▭', label: isExt() ? 'Storage (external)' : 'Storage pool and containers', view: 'storage', list: 'storage', count: lab.storage.containers.length }] },
       { g: 'Networking', items: [
-        { id: 'vswitches', icon: '⌥', label: 'Virtual switches', view: 'network', list: 'vswitches', count: lab.nodes.length ? (two ? 2 : 1) : 0 },
-        { id: 'subnets', icon: '≡', label: 'Subnets', view: 'network', list: 'subnets', count: lab.network.vmNetworks.length }] },
+        { id: 'network', icon: '⌥', label: 'Virtual switches and subnets', view: 'network', list: 'network', count: (lab.nodes.length ? (two ? 2 : 1) : 0) + lab.network.vmNetworks.length }] },
       { g: 'Management', items: [
         { id: 'pc', icon: '◈', label: 'Prism Central', view: 'management', edit: pcUp() ? ['pc', 'pc'] : null, act2: pcUp() ? null : 'deployPc', count: pcUp() ? 1 : 0 },
         { id: 'services', icon: '⚙', label: 'Infrastructure services', view: 'management', list: 'services', count: 7 }] },
@@ -1244,7 +1246,7 @@
       $('#panel').innerHTML = h;
       return;
     }
-    const L = {
+    const L0 = {
       nodes: { t: 'Nodes', type: 'node', items: lab.nodes.map((n) => [n.id, n.name, n.hostIp]), add: 'addNode', addL: 'Add node', empty: 'No nodes yet. A standard cluster needs at least 3 nodes.' },
       switches: { t: 'Switches', type: 'switch', items: lab.switches.map((x) => [x.id, x.name, x.role]) },
       vswitches: { t: 'Virtual switches', type: 'netcfg', items: lab.nodes.length ? [['vs', String(lab.network.virtualSwitch), 'host and CVM traffic'], ['bond', 'br0-up bond', lab.network.bondMode]].concat(lab.network.layout === '2x2' ? [['vs1', String(lab.network.vmSwitch), 'VM traffic'], ['bond1', 'br1-up bond', lab.network.vmBondMode]] : []) : [], empty: 'Virtual switches are created with the cluster. Add nodes first.' },
@@ -1252,8 +1254,18 @@
       containers: { t: 'Storage containers', type: 'container', items: lab.storage.containers.map((c) => [c.id, c.name, 'RF' + c.rf]), add: 'addCtr', addL: 'Add container' },
       services: { t: 'Infrastructure services', type: 'service', items: [['dns', 'DNS', lab.services.dns.join(', ')], ['ntp', 'NTP', lab.services.ntp.join(', ')], ['directory', 'Directory', lab.services.directoryTarget], ['smtp', 'SMTP', lab.services.smtp], ['syslog', 'Syslog', lab.services.syslog], ['lcmSource', 'LCM source', lab.services.lcmSource], ['proxy', 'HTTP proxy', lab.services.proxy]] },
       vms: { t: 'Virtual machines', type: 'vm', items: lab.vms.map((v) => [v.id, v.name, v.vcpu + ' vCPU / ' + v.ramGB + ' GB']), add: 'addVm', addL: 'Add VM', empty: 'No VMs yet.' }
-    }[kind];
-    let h = `<div class="kind">List</div><h3>${esc(L.t)} <span class="muted" style="font-weight:400">(${L.items.length})</span></h3>`;
+    };
+    const lists = L0, L = kind === 'network' ? L0[netTab] : L0[kind];
+    let h;
+    if (kind === 'network') {
+      // One Networking panel with a switch between virtual switches and subnets, like the Storage panel.
+      const nv = lab.nodes.length ? (lab.network.layout === '2x2' ? 2 : 1) : 0, ns = lists.subnets.items.length;
+      h = '<div class="kind">List</div><h3>Networking</h3>';
+      h += `<div class="seg" role="group" aria-label="Networking list"><button class="btn${netTab === 'vswitches' ? ' primary' : ''}" data-act="netVs">Virtual switches (${nv})</button><button class="btn${netTab === 'subnets' ? ' primary' : ''}" data-act="netSub">Subnets (${ns})</button></div>`;
+      h += netTab === 'vswitches'
+        ? '<div class="kind" style="margin-top:14px">Virtual switches and bonds</div><p class="small muted" style="margin:4px 0 8px">Created with the cluster. vs0 carries host and CVM traffic' + (lab.network.layout === '2x2' ? '; vs1 carries VM traffic on its own bond.' : ' and VM traffic.') + '</p>'
+        : '<div class="kind" style="margin-top:14px">Subnets</div><p class="small muted" style="margin:4px 0 8px">VM networks on the virtual switches. Each subnet is a VLAN with an address range and gateway.</p>';
+    } else h = `<div class="kind">List</div><h3>${esc(L.t)} <span class="muted" style="font-weight:400">(${L.items.length})</span></h3>`;
     h += L.items.length ? '<div class="olist">' + L.items.map((x) => `<button class="orow" data-type="${L.type}" data-id="${esc(x[0])}"><span>${esc(x[1])}</span><small>${esc(x[2] || '')}</small></button>`).join('') + '</div>' : `<p class="muted">${esc(L.empty || 'None')}</p>`;
     if (L.add || L.add2) h += '<div class="panel-actions">' + (L.add ? `<button class="btn primary" data-act="${L.add}">${esc(L.addL)}</button>` : '') + (L.add2 ? `<button class="btn" data-act="${L.add2}">${esc(L.add2L)}</button>` : '') + '</div>';
     $('#panel').innerHTML = h;
@@ -1286,7 +1298,7 @@
   function onPick(e) {
     const act = e.target.closest('[data-act]');
     if (act) {
-      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, stHci: () => setStorageMode('hci'), stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
+      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, stHci: () => setStorageMode('hci'), netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
       return;
     }
     if (e.target.closest('[data-fail]')) return;
