@@ -194,7 +194,11 @@
         if (nd && single) body = `<text x="${X + Wd / 2}" y="${Y - 4}" class="t-mono" text-anchor="middle" style="font-size:9px">${esc(swName('oob') + ' ' + nd.oobPort)}</text>`;
       }
       let t = `<g>${tt(it.l + (it.note ? '. ' + it.note : ''))}<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="${cls}"/>`;
-      if (it.k === 'psu' && !it.empty) t += `<rect x="${X + Wd * 0.55}" y="${Y + Ht * 0.25}" width="${Math.min(Wd * 0.3, 22)}" height="${Ht * 0.5}" rx="2" class="r-sock"/>`;
+      if (it.k === 'psu' && !it.empty) {
+        // IEC C14 inlet: shell, keyed receptacle and three pins (drawn on a 73 x 53 grid)
+        const iw = Math.min(Wd * 0.34, 30), ih = Math.min(Ht * 0.62, iw * 53 / 73);
+        t += `<svg x="${X + Wd * 0.58}" y="${Y + (Ht - ih) / 2}" width="${iw}" height="${ih}" viewBox="0 0 73 53" class="r-inlet"><rect width="73" height="53" rx="3" fill="#535353"/><path d="M14 6H59Q66 6 66 13V35L54 47H19L6 35V13Q6 6 14 6Z" fill="#292929"/><rect x="17" y="18" width="5" height="9" fill="#9a9a9a"/><rect x="51" y="18" width="5" height="9" fill="#9a9a9a"/><rect x="34" y="28" width="6" height="8" fill="#9a9a9a"/></svg>`;
+      }
       const fs = Wd > 120 ? 10 : 9;
       if (Wd > 34 && Ht > 12 && !it.vertical) t += `<text x="${X + 4}" y="${Y + fs + 2}" class="t-small" style="font-size:${fs}px">${esc(Wd < 70 ? label.split(' ')[0] : label)}</text>`;
       if (it.vertical) t += `<text x="${X + Wd / 2}" y="${Y + 12}" class="t-small" text-anchor="middle" style="font-size:9px">${esc(label.replace(/^Slot (\d+).*/, '$1'))}</text>`;

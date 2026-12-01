@@ -281,7 +281,6 @@ svg .r-area.empty { fill: var(--surface); }
 svg .r-psu { fill: #48484a; stroke: #3a3a3c; }
 [data-theme="dark"] svg .r-psu { fill: #3a3a3c; stroke: #636366; }
 svg .r-psu + text, svg .r-psu ~ text { fill: #fff; }
-svg .r-sock { fill: #1d1d1f; }
 svg .r-card { fill: var(--infra-soft); stroke: var(--infra); }
 svg .r-gpu { fill: var(--cvm-soft); stroke: var(--cvm); }
 svg .r-slot { fill: var(--surface); stroke: var(--muted); stroke-dasharray: 3 2; }
