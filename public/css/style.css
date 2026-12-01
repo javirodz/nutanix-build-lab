@@ -328,3 +328,8 @@ svg.rear.art .p-off { fill: #0f0f10; stroke: #8e8e93; }
 .tour-actions .spacer { flex: 1; }
 .tour-actions .btn:disabled { opacity: .4; }
 @media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }
+
+/* cut sheet open items that link to the editor that fixes them */
+.results li.fix { cursor: pointer; transition: background .2s ease; }
+.results li.fix:hover, .results li.fix:focus-visible { background: var(--accent-soft); outline: none; }
+.results li.fix .go { margin-left: auto; font-weight: 500; font-size: 12.5px; color: var(--accent-text, var(--accent)); white-space: nowrap; }

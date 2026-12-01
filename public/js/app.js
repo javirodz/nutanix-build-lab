@@ -1260,6 +1260,7 @@
   }
   function openList(kind) {
     lastList = kind;
+    if (kind === 'cut') { openCutPanel(); return; }
     if (kind === 'storage') {
       const ext = isExt(), e = lab.storage.ext, v = extV(), c = clusterNums();
       const row = (type, id, a, b) => `<button class="orow" data-type="${type}" data-id="${esc(id)}"><span>${esc(a)}</span><small>${esc(b || '')}</small></button>`;
@@ -1350,22 +1351,24 @@
   }
   // Things to fix before the cut sheet goes to an engineer: [level, title, detail]
   function cutChecks() {
-    const out = [], nw = lab.network, add = (l, t, d) => out.push([l, t, d]);
-    if (lab.nodes.length < 3) add('bad', 'Fewer than 3 nodes', 'A standard cluster needs at least 3 nodes.');
+    // each item names the editor that fixes it (type, id), so the panel can link straight to it
+    const out = [], nw = lab.network, add = (l, t, d, type, id) => out.push([l, t, d, type || '', id || '']);
+    if (lab.nodes.length < 3) add('bad', 'Fewer than 3 nodes', 'A standard cluster needs at least 3 nodes.', 'list', 'rack');
     const all = [];
-    lab.nodes.forEach((n) => { all.push([n.hostIp, n.name + ' AHV'], [n.cvmIp, n.name + ' CVM'], [n.ipmiIp, n.name + ' IPMI']); });
-    all.push([lab.cluster.vip, 'Cluster VIP'], [lab.cluster.dsip, 'Data services IP']);
-    if (pcUp()) (pcScale() ? [[lab.pc.vip, 'Prism Central VIP'], [lab.pc.ip, 'PC VM 1'], [lab.pc.ip2, 'PC VM 2'], [lab.pc.ip3, 'PC VM 3']] : [[lab.pc.ip, 'Prism Central']]).forEach((x) => all.push(x));
-    if (lab.cluster.foundationIp) all.push([lab.cluster.foundationIp, 'Foundation VM']);
+    lab.nodes.forEach((n) => { all.push([n.hostIp, n.name + ' AHV', 'node', n.id], [n.cvmIp, n.name + ' CVM', 'node', n.id], [n.ipmiIp, n.name + ' IPMI', 'node', n.id]); });
+    all.push([lab.cluster.vip, 'Cluster VIP', 'cluster', 'cluster'], [lab.cluster.dsip, 'Data services IP', 'cluster', 'cluster']);
+    if (pcUp()) (pcScale() ? [[lab.pc.vip, 'Prism Central VIP'], [lab.pc.ip, 'PC VM 1'], [lab.pc.ip2, 'PC VM 2'], [lab.pc.ip3, 'PC VM 3']] : [[lab.pc.ip, 'Prism Central']]).forEach((x) => all.push(x.concat(['pc', 'pc'])));
+    if (lab.cluster.foundationIp) all.push([lab.cluster.foundationIp, 'Foundation VM', 'cluster', 'cluster']);
     const seen = {};
-    all.forEach(([ip, who]) => { if (!ip) return; if (seen[ip]) add('bad', 'Duplicate IP ' + ip, seen[ip] + ' and ' + who + ' use the same address.'); else seen[ip] = who; });
-    all.filter(([ip, who]) => ip && !/IPMI/.test(who)).forEach(([ip, who]) => { if (!inSubnet(ip, nw.mgmtSubnet)) add('warn', who + ' outside the management subnet', ip + ' is not in ' + nw.mgmtSubnet + '. Foundation expects hosts, CVMs and the cluster VIP on one subnet.'); });
-    lab.nodes.forEach((n) => { if (!inSubnet(n.ipmiIp, nw.ipmiSubnet)) add('warn', n.name + ' IPMI outside the IPMI subnet', n.ipmiIp + ' is not in ' + nw.ipmiSubnet + '.'); });
-    if (!lab.cluster.ahv) add('warn', 'AHV version not set', 'Set the AHV version in Cluster so the engineer downloads the right bundle.');
-    if (!lab.cluster.foundation) add('warn', 'Foundation version not set', 'Set the Foundation version in Cluster.');
-    if (/example/i.test(lab.cluster.aos)) add('warn', 'AOS version is an example', 'Set the exact AOS release in Cluster.');
-    if (lab.nodes.some((n) => /EXAMPLE/i.test(n.serial || ''))) add('warn', 'Example serial numbers', 'Replace the example serials with the real node serials so the engineer can match nodes to positions.');
-    if (pcUp() && pcScale() && new Set(pcHosts()).size < 3) add('bad', 'Prism Central VMs share a host', 'Put each scale-out VM on a different host.');
+    all.forEach(([ip, who, type, id]) => { if (!ip) return; if (seen[ip]) add('bad', 'Duplicate IP ' + ip, seen[ip] + ' and ' + who + ' use the same address.', type, id); else seen[ip] = who; });
+    all.filter(([ip, who]) => ip && !/IPMI/.test(who)).forEach(([ip, who, type, id]) => { if (!inSubnet(ip, nw.mgmtSubnet)) add('warn', who + ' outside the management subnet', ip + ' is not in ' + nw.mgmtSubnet + '. Foundation expects hosts, CVMs and the cluster VIP on one subnet.', type, id); });
+    lab.nodes.forEach((n) => { if (!inSubnet(n.ipmiIp, nw.ipmiSubnet)) add('warn', n.name + ' IPMI outside the IPMI subnet', n.ipmiIp + ' is not in ' + nw.ipmiSubnet + '.', 'node', n.id); });
+    if (!lab.cluster.ahv) add('warn', 'AHV version not set', 'Set the AHV version so the engineer downloads the right bundle.', 'cluster', 'cluster');
+    if (!lab.cluster.foundation) add('warn', 'Foundation version not set', 'Set the Foundation version.', 'cluster', 'cluster');
+    if (/example/i.test(lab.cluster.aos)) add('warn', 'AOS version is an example', 'Set the exact AOS release.', 'cluster', 'cluster');
+    const ex = lab.nodes.filter((n) => /EXAMPLE/i.test(n.serial || ''));
+    if (ex.length) add('warn', 'Example serial numbers (' + ex.length + ')', 'Replace the example serials with the real node serials so the engineer can match nodes to positions. Opens ' + ex[0].name + '; the next one is listed when you come back.', 'node', ex[0].id);
+    if (pcUp() && pcScale() && new Set(pcHosts()).size < 3) add('bad', 'Prism Central VMs share a host', 'Put each scale-out VM on a different host.', 'pc', 'pc');
     if (!out.length) add('ok', 'No problems found', 'Addresses are unique and in the right subnets.');
     return out;
   }
@@ -1429,11 +1432,13 @@
     </body></html>`;
   }
   function openCutPanel() {
-    lastList = null;
+    lastList = 'cut'; // Close in an editor opened from here comes back to this panel
     const ch = cutChecks();
     let h = '<div class="kind">Export</div><h3>Foundation cut sheet</h3>';
     h += '<p class="small muted" style="margin:4px 0 10px">A printable sheet with everything the engineer needs on site, and a Foundation configuration file in the same layout as install.nutanix.com.</p>';
-    h += '<ul class="results" style="margin:0 0 12px">' + ch.map((x) => `<li class="${x[0]}"><b>${esc(x[1])}</b>${esc(x[2])}</li>`).join('') + '</ul>';
+    h += '<ul class="results" style="margin:0 0 12px">' + ch.map((x) => x[3]
+      ? `<li class="${x[0]} fix" data-act="cutFix" data-type="${esc(x[3])}" data-id="${esc(x[4])}" role="button" tabindex="0" title="Open where this is set"><b>${esc(x[1])}<span class="go">Fix &#8250;</span></b>${esc(x[2])}</li>`
+      : `<li class="${x[0]}"><b>${esc(x[1])}</b>${esc(x[2])}</li>`).join('') + '</ul>';
     h += '<div class="panel-actions"><button class="btn primary" data-act="cutOpen">Open cut sheet</button><button class="btn" data-act="cutJson">Download Foundation config</button></div>';
     h += '<p class="small muted" style="margin-top:12px">Set the AOS, AHV and Foundation versions and the Foundation VM IP in Cluster. Real client details stay in this browser; send the cut sheet or the exported file, not a share link.</p>';
     $('#panel').innerHTML = h;
@@ -1475,7 +1480,7 @@
   function onPick(e) {
     const act = e.target.closest('[data-act]');
     if (act) {
-      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, cutOpen, cutJson, stHci: () => setStorageMode('hci'), netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
+      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, cutOpen, cutJson, cutFix: () => { if (act.dataset.type === 'list') openList(act.dataset.id); else { sel = null; openEditor(act.dataset.type, act.dataset.id); lastList = 'cut'; } }, stHci: () => setStorageMode('hci'), netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
       return;
     }
     if (e.target.closest('[data-fail]')) return;
@@ -1487,6 +1492,7 @@
     load();
     $('#side').onclick = (e) => { const b = e.target.closest('[data-menu]'); if (b) pickMenu(b.dataset.menu); };
     $('#panel').addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (a) { onPick(e); return; } const r = e.target.closest('.orow'); if (r) openEditor(r.dataset.type, r.dataset.id); });
+    $('#panel').addEventListener('keydown', (e) => { const li = e.target.closest('li[data-act]'); if (li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); li.click(); } });
     $('#canvas').addEventListener('click', onPick);
     $('#summary').addEventListener('click', onPick);
     $('#canvas').addEventListener('change', (e) => {
