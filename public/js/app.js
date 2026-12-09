@@ -839,6 +839,11 @@
     dr: ['Disaster recovery', 'Protection policies and recovery plans that replicate VMs to another cluster.']
   };
 
+  // add-ons that already have a published lab guide
+  const ADDON_GUIDES = {
+    fns: ['/guides/flow-network-security/', 'A step-by-step lab built on a real three-node AHV cluster (AOS 7.6, AHV 11.2, pc.7.6): application, isolation, quarantine and FQDN policies, RBAC, multi Prism Central policy sync, and VDI policies with Active Directory groups.']
+  };
+
   VIEWS.failure = function () {
     const nodesBox = lab.nodes.map((n) => `<label><input type="checkbox" data-fail="node" value="${esc(n.id)}"${fail.nodes.has(n.id) ? ' checked' : ''}>${esc(n.name)}</label>`).join('');
     const cvmBox = lab.nodes.map((n) => `<label><input type="checkbox" data-fail="cvm" value="${esc(n.id)}"${fail.cvms.has(n.id) ? ' checked' : ''}>CVM ${esc(n.name.replace(/^.*-/, ''))}</label>`).join('');
@@ -1257,13 +1262,13 @@
         { id: 'services', icon: '⚙', label: 'Infrastructure services', view: 'management', list: 'services', count: 7 }] },
       { g: 'Workloads', items: [{ id: 'vms', icon: '▢', label: 'Virtual machines', view: 'vms', list: 'vms', count: lab.vms.length + (pcUp() ? 1 : 0) }] },
       { g: 'Operations', items: [{ id: 'failure', icon: '⚠', label: 'Failure scenarios', view: 'failure' }] },
-      { g: 'Add-ons (coming soon)', items: Object.keys(ADDONS).map((k) => ({ id: 'addon-' + k, icon: '+', label: ADDONS[k][0], addon: k, soon: 1 })) }
+      { g: 'Add-ons', items: Object.keys(ADDONS).map((k) => ({ id: 'addon-' + k, icon: '+', label: ADDONS[k][0], addon: k, soon: ADDON_GUIDES[k] ? 0 : 1, guide: ADDON_GUIDES[k] ? 1 : 0 })) }
     ];
   }
   function renderSide() {
     $('#side').innerHTML = menu().map((grp) => `<div class="sgroup"><div class="sglabel">${esc(grp.g)}</div>` + grp.items.map((it) => it.start
       ? `<button class="sitem start${menuSel === it.id ? ' on' : ''}" data-menu="${it.id}"><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></button>`
-      : `<button class="sitem${menuSel === it.id ? ' on' : ''}${it.soon ? ' soon' : ''}" data-menu="${it.id}"><span class="sicon">${it.icon}</span><span class="slabel">${esc(it.label)}</span>${it.count !== undefined ? `<span class="scount">${it.count}</span>` : ''}${it.soon ? '<span class="scount">soon</span>' : ''}</button>`).join('') + '</div>').join('');
+      : `<button class="sitem${menuSel === it.id ? ' on' : ''}${it.soon ? ' soon' : ''}" data-menu="${it.id}"><span class="sicon">${it.icon}</span><span class="slabel">${esc(it.label)}</span>${it.count !== undefined ? `<span class="scount">${it.count}</span>` : ''}${it.soon ? '<span class="scount">soon</span>' : ''}${it.guide ? '<span class="scount">guide</span>' : ''}</button>`).join('') + '</div>').join('');
   }
   function pickMenu(id) {
     const it = [].concat(...menu().map((g) => g.items)).find((x) => x.id === id);
@@ -1276,6 +1281,7 @@
     if (it.edit) openEditor(it.edit[0], it.edit[1]);
     else if (it.act2) { clearPanel(); $('#panel').innerHTML = '<div class="kind">Prism Central</div><h3>Not deployed</h3><p class="muted">Prism Central manages one or more clusters from one place. Deploy it once the cluster has at least 3 nodes.</p><div class="panel-actions"><button class="btn primary" data-act="deployPc">Deploy Prism Central</button></div>'; }
     else if (it.list) openList(it.list);
+    else if (it.addon && ADDON_GUIDES[it.addon]) { const a = ADDONS[it.addon], g = ADDON_GUIDES[it.addon]; $('#panel').innerHTML = `<div class="kind">Add-on: lab guide</div><h3>${esc(a[0])}</h3><p>${esc(a[1])}</p><p>${esc(g[1])}</p><div class="panel-actions"><a class="btn primary" style="text-decoration:none" href="${g[0]}">Open the lab guide</a></div><p class="muted">The add-on view in this lab is coming in a future release.</p>`; }
     else if (it.addon) { const a = ADDONS[it.addon]; $('#panel').innerHTML = `<div class="kind">Add-on (coming soon)</div><h3>${esc(a[0])}</h3><p>${esc(a[1])}</p><p class="muted">This add-on will get its own view and objects in a future release of the lab.</p>`; }
     else clearPanel();
   }
