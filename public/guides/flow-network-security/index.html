@@ -4,8 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1c1f24">
-<title>Flow Network Security: Zero to Hero · Nutanix Build Lab</title>
-<meta name="description" content="Step-by-step lab guide to Nutanix Flow Network Security Next-Gen on AOS 7.6, AHV 11.2 and pc.7.6: categories, application, shared service, isolation, quarantine, FQDN, address group, entity group and VDI policies, tested in a two-site lab.">
+<title>Nutanix Flow Network Security Next-Gen 7.6 Lab Guide, VDI with AD Groups · Nutanix Build Lab</title>
+<link rel="canonical" href="https://ntnxconfig.io/guides/flow-network-security/">
+<meta name="description" content="Step-by-step Nutanix Flow Network Security Next-Gen lab on AOS 7.6, AHV 11.2 and pc.7.6, built on a real three-node cluster: application, isolation, quarantine and FQDN policies, RBAC, policy sync, and VDI policies with Active Directory groups.">
+<meta property="og:title" content="Nutanix Flow Network Security Next-Gen 7.6 Lab Guide">
+<meta property="og:description" content="A real three-node cluster build, every step and screenshot, including VDI policies with AD groups.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://ntnxconfig.io/guides/flow-network-security/">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231d1d1f'/><path d='M8 22V10l8 8 8-8v12' stroke='white' stroke-width='3' fill='none'/></svg>">
 <script src="/js/theme-init.js"></script>
 <link rel="stylesheet" href="/css/style.css">
@@ -190,17 +195,17 @@
 </tr>
 <tr>
 <td>Host 1: AHV / CVM</td>
-<td>NTNX-J1055CP1-A: 198.19.235.21 / 198.19.235.22</td>
+<td>NTNX-SITEA-N1-A: 198.19.235.21 / 198.19.235.22</td>
 <td>ism-node1: 198.19.250.117 / 198.19.250.114</td>
 </tr>
 <tr>
 <td>Host 2: AHV / CVM</td>
-<td>NTNX-J1055D1H-A: 198.19.235.23 / 198.19.235.24</td>
+<td>NTNX-SITEA-N2-A: 198.19.235.23 / 198.19.235.24</td>
 <td>ism-node2: 198.19.250.118 / 198.19.250.115</td>
 </tr>
 <tr>
 <td>Host 3: AHV / CVM</td>
-<td>NTNX-J10568W4-A: 198.19.235.25 / 198.19.235.26</td>
+<td>NTNX-SITEA-N3-A: 198.19.235.25 / 198.19.235.26</td>
 <td>ism-node3: 198.19.250.119 / 198.19.250.116</td>
 </tr>
 <tr>
@@ -802,7 +807,7 @@ curl -m 3 http://&lt;web-ip&gt;/
 </ul>
 <h3 id="where-each-prism-central-runs-s1-06">Where each Prism Central runs</h3>
 <p><strong>S1-06.</strong> Lenovo_PC VM, <code>NTNX-198-19-235-18-PCVM-1791945386</code>:</p>
-<figure><img loading="lazy" src="img/S1-06-lenovo-pc-vm.webp" alt="Lenovo_PC VM on host NTNX-J10568W4-A, 198.19.235.25"><figcaption>Lenovo_PC VM on host NTNX-J10568W4-A, 198.19.235.25</figcaption></figure>
+<figure><img loading="lazy" src="img/S1-06-lenovo-pc-vm.webp" alt="Lenovo_PC VM on host NTNX-SITEA-N3-A, 198.19.235.25"><figcaption>Lenovo_PC VM on host NTNX-SITEA-N3-A, 198.19.235.25</figcaption></figure>
 
 <p><strong>S1-06B.</strong> CIC-Cisco-PC VM, <code>PC-CiC-1</code>:</p>
 <figure><img loading="lazy" src="img/S1-06B-cisco-pc-vm.webp" alt="CIC-Cisco-PC VM on host ism-node3, 198.19.250.119"><figcaption>CIC-Cisco-PC VM on host ism-node3, 198.19.250.119</figcaption></figure>
@@ -821,7 +826,7 @@ curl -m 3 http://&lt;web-ip&gt;/
 <tr>
 <td>Lenovo_PC</td>
 <td>NTNX-198-19-235-18-PCVM-1791945386</td>
-<td>NTNX-J10568W4-A</td>
+<td>NTNX-SITEA-N3-A</td>
 <td>198.19.235.25</td>
 <td>48.28%</td>
 </tr>
@@ -834,7 +839,7 @@ curl -m 3 http://&lt;web-ip&gt;/
 </tr>
 </tbody>
 </table></div>
-<p>The host running Lenovo_PC is NTNX-J10568W4-A. That host, or one Lenovo_PC can move to, needs the extra memory and vCPU before Phase 2.</p>
+<p>The host running Lenovo_PC is NTNX-SITEA-N3-A. That host, or one Lenovo_PC can move to, needs the extra memory and vCPU before Phase 2.</p>
 <p><strong>Prism Central IP.</strong> Each Prism Central here is a single appliance, so its VM has one IP: 198.19.235.18 on Lenovo_PC and 198.19.250.123 on CIC-Cisco-PC. That address is the Prism Central address Flow uses. Treat it as fixed: do not change it after Flow is enabled.</p>
 <h3 id="memory">Memory</h3>
 <p>The published figures below are from the FNS 7.5 requirements page and the FVN 6.0 guide. They have been stable across releases, but confirm them against the 7.6 requirements page. <strong>Verify in your build</strong></p>
@@ -1484,8 +1489,8 @@ ncli rsyslog-config ls-servers
 </code></pre>
 <p><code>FLOW</code> is the nCLI name of the Security Policy Hit Logs module (the debug module is <code>FLOW_SERVICE_LOGS</code>; leave it off). Within a minute each AHV host started sending, and the hit logs held on the hosts since the policy was applied were delivered as a backlog. The Admin Center Guide warns that saving module changes in the Prism Central console overwrites nCLI module settings, so recheck <code>ncli rsyslog-config ls-servers</code> after any later change there. <strong>Add the <code>ncli rsyslog-config ls-servers</code> check to every install.</strong></p>
 <h3 id="hit-log-format-pc7608-aos-7608-ahv-11204">Hit log format (pc.7.6.0.8, AOS 7.6.0.8, AHV 11.2.0.4)</h3>
-<p>Hit logs come from each AHV host (one file per host on syslog01, for example <code>NTNX-J1055CP1-A.log</code>), tagged <code>ahv</code>, with the time in UTC:</p>
-<pre><code class="language-text">NTNX-J1055CP1-A ahv INFO:2026/12/05 21:40:59  [b5ccd203-...] FlowLab-App [Update] SRC=198.19.235.41 DST=198.19.235.44 PROTO=TCP SPORT=50992 DPORT=5432 ACTION=MONITOR DIRECTION=INBOUND ORIG: PKTS=4 BYTES=216 REPLY: PKTS=3 BYTES=164 PROJECT_UUID=00000000-0000-0000-0000-000000000000
+<p>Hit logs come from each AHV host (one file per host on syslog01, for example <code>NTNX-SITEA-N1-A.log</code>), tagged <code>ahv</code>, with the time in UTC:</p>
+<pre><code class="language-text">NTNX-SITEA-N1-A ahv INFO:2026/12/05 21:40:59  [b5ccd203-...] FlowLab-App [Update] SRC=198.19.235.41 DST=198.19.235.44 PROTO=TCP SPORT=50992 DPORT=5432 ACTION=MONITOR DIRECTION=INBOUND ORIG: PKTS=4 BYTES=216 REPLY: PKTS=3 BYTES=164 PROJECT_UUID=00000000-0000-0000-0000-000000000000
 </code></pre>
 <div class="tw"><table class="grid">
 <thead>
@@ -1904,7 +1909,7 @@ ncli rsyslog-config ls-servers
 <figure><img loading="lazy" src="img/S7-07-matrix-fixed.webp" alt="Traffic matrix after the fix: only rows 5 and 6 blocked"><figcaption>Traffic matrix after the fix: only rows 5 and 6 blocked</figcaption></figure>
 
 <p>Both logs confirm the change on syslog01. The host hit log names the new rule, and the Prism Central audit log records who changed the policy, when, and the rule in full:</p>
-<pre><code class="language-text">NTNX-J1055CP1-A ahv ... FlowLab-App [Update] SRC=198.19.235.43 DST=198.19.235.44 PROTO=TCP ... DPORT=5432 ACTION=ALLOW DIRECTION=INBOUND ... DESCRIPTION=PostgreSQL 5432 ...
+<pre><code class="language-text">NTNX-SITEA-N1-A ahv ... FlowLab-App [Update] SRC=198.19.235.43 DST=198.19.235.44 PROTO=TCP ... DPORT=5432 ACTION=ALLOW DIRECTION=INBOUND ... DESCRIPTION=PostgreSQL 5432 ...
 
 NTNX-198-19-235-18-A-PCVM consolidated_audit: {... &quot;alertUid&quot;:&quot;FlowNetworkSecurityPolicyManagementAudit&quot;, &quot;defaultMsg&quot;:&quot;Flow Application policy FlowLab-App updated with Apply  mode&quot;, &quot;userName&quot;:&quot;admin&quot;, &quot;params&quot;:{... &quot;rules_added&quot;:&quot;Rule UUID: 24690693-... Description: PostgreSQL 5432 Secured Group: FlowLabTier[database], AppType[Employee_Payroll] ... Source Entity: AppType[Employee_Payroll], FlowLabTier[application_logic] ... Protocol : TCP Port Ranges : 5432-5432&quot;}}
 </code></pre>
