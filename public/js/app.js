@@ -863,17 +863,17 @@
     ['15-phase-13-vdi-policies-with-ad-groups-id-based-security', 'Phase 13', 'VDI with AD groups', 'ID Based Security and access by logged-on user.']
   ];
   const FNS_VMS = [
-    ['web01, web02', '198.19.235.41-42', 'Web tier', 'AppType:Employee_Payroll, FlowLabTier:web'],
-    ['app01', '198.19.235.43', 'App tier', 'AppType:Employee_Payroll, FlowLabTier:application_logic'],
-    ['db01', '198.19.235.44', 'Database tier', 'AppType:Employee_Payroll, FlowLabTier:database'],
-    ['client01', '198.19.235.45', 'End user', 'LabRole:Client'],
-    ['jump01', '198.19.235.46', 'Admin jumpbox', 'LabRole:Jumpbox'],
-    ['infra01', '198.19.235.47', 'Lab DNS', 'SharedService:DNS'],
-    ['prod01', '198.19.235.48', 'Production workload', 'Environment:Production'],
-    ['forensic01', '198.19.235.49', 'Incident response tool', 'LabRole:Forensic'],
-    ['syslog01', '198.19.235.50', 'Hit log collector', 'none'],
-    ['vdi01, vdi02', '198.19.235.52-53', 'Windows 11 desktops', 'ADGroup, set at logon'],
-    ['LABDC01', '198.19.250.189', 'AD domain controller', 'LabRole:DomainController']
+    ['web01, web02', '172.16.235.41-42', 'Web tier', 'AppType:Employee_Payroll, FlowLabTier:web'],
+    ['app01', '172.16.235.43', 'App tier', 'AppType:Employee_Payroll, FlowLabTier:application_logic'],
+    ['db01', '172.16.235.44', 'Database tier', 'AppType:Employee_Payroll, FlowLabTier:database'],
+    ['client01', '172.16.235.45', 'End user', 'LabRole:Client'],
+    ['jump01', '172.16.235.46', 'Admin jumpbox', 'LabRole:Jumpbox'],
+    ['infra01', '172.16.235.47', 'Lab DNS', 'SharedService:DNS'],
+    ['prod01', '172.16.235.48', 'Production workload', 'Environment:Production'],
+    ['forensic01', '172.16.235.49', 'Incident response tool', 'LabRole:Forensic'],
+    ['syslog01', '172.16.235.50', 'Hit log collector', 'none'],
+    ['vdi01, vdi02', '172.16.235.52-53', 'Windows 11 desktops', 'ADGroup, set at logon'],
+    ['LABDC01', '172.16.250.189', 'AD domain controller', 'LabRole:DomainController']
   ];
   VIEWS.fnsguide = function () {
     const stat = (big, lbl) => `<div class="card"><div class="big">${esc(big)}</div><div class="lbl">${esc(lbl)}</div></div>`;
