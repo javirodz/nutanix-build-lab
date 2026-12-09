@@ -841,7 +841,54 @@
 
   // add-ons that already have a published lab guide
   const ADDON_GUIDES = {
-    fns: ['/guides/flow-network-security/', 'A step-by-step lab built on a real three-node AHV cluster (AOS 7.6, AHV 11.2, pc.7.6): application, isolation, quarantine and FQDN policies, RBAC, multi Prism Central policy sync, and VDI policies with Active Directory groups.']
+    fns: ['/guides/flow-network-security/', 'A step-by-step lab built on a real three-node AHV cluster (AOS 7.6, AHV 11.2, pc.7.6): application, isolation, quarantine and FQDN policies, RBAC, multi Prism Central policy sync, and VDI policies with Active Directory groups.', 'fnsguide']
+  };
+
+
+  // middle view for the Flow Network Security add-on: what the published lab guide covers
+  const FNS_URL = '/guides/flow-network-security/';
+  const FNS_PHASES = [
+    ['3-phase-1-pre-flight-checks', 'Phase 1', 'Pre-flight checks', 'Versions, cluster health and the two Prism Centrals.'],
+    ['4-phase-2-enable-flow-and-build-a-managed-subnet', 'Phase 2', 'Managed subnet', 'IPAM subnet FlowLab-VLAN for every lab VM.'],
+    ['5-phase-3-enable-flow-network-security-next-gen', 'Phase 3', 'Enable FNS Next-Gen', 'Prism Central sizing and the enable workflow.'],
+    ['6-phase-4-logging-before-you-write-a-single-rule', 'Phase 4', 'Logging first', 'Hit logs to a syslog server before any rule.'],
+    ['7-phase-5-categories', 'Phase 5', 'Categories', 'AppType, tier, environment and role values.'],
+    ['8-phase-6-first-application-policy-in-monitor', 'Phase 6', 'First application policy', 'Three-tier app policy in Monitor.'],
+    ['9-phase-7-enforce-break-it-fix-it', 'Phase 7', 'Enforce, break, fix', 'Move to Enforce and recover a broken flow.'],
+    ['10-phase-8-isolation-and-shared-services', 'Phase 8', 'Isolation and shared services', 'Dev and Production apart, DNS for both.'],
+    ['11-phase-9-quarantine-drill', 'Phase 9', 'Quarantine drill', 'Strict and forensic quarantine of a live VM.'],
+    ['12-phase-10-advanced-policy-work', 'Phase 10', 'Advanced policy work', 'Intra-tier, address groups, FQDN, multi-NIC.'],
+    ['13-phase-11-troubleshooting-drills', 'Phase 11', 'Troubleshooting drills', 'DNS outage, RBAC for a policy author.'],
+    ['14-phase-12-site-b-and-multi-prism-central-policy-sync', 'Phase 12', 'Multi Prism Central sync', 'Policies, categories and groups synced to Site B.'],
+    ['15-phase-13-vdi-policies-with-ad-groups-id-based-security', 'Phase 13', 'VDI with AD groups', 'ID Based Security and access by logged-on user.']
+  ];
+  const FNS_VMS = [
+    ['web01, web02', '198.19.235.41-42', 'Web tier', 'AppType:Employee_Payroll, FlowLabTier:web'],
+    ['app01', '198.19.235.43', 'App tier', 'AppType:Employee_Payroll, FlowLabTier:application_logic'],
+    ['db01', '198.19.235.44', 'Database tier', 'AppType:Employee_Payroll, FlowLabTier:database'],
+    ['client01', '198.19.235.45', 'End user', 'LabRole:Client'],
+    ['jump01', '198.19.235.46', 'Admin jumpbox', 'LabRole:Jumpbox'],
+    ['infra01', '198.19.235.47', 'Lab DNS', 'SharedService:DNS'],
+    ['prod01', '198.19.235.48', 'Production workload', 'Environment:Production'],
+    ['forensic01', '198.19.235.49', 'Incident response tool', 'LabRole:Forensic'],
+    ['syslog01', '198.19.235.50', 'Hit log collector', 'none'],
+    ['vdi01, vdi02', '198.19.235.52-53', 'Windows 11 desktops', 'ADGroup, set at logon'],
+    ['LABDC01', '198.19.250.189', 'AD domain controller', 'LabRole:DomainController']
+  ];
+  VIEWS.fnsguide = function () {
+    const stat = (big, lbl) => `<div class="card"><div class="big">${esc(big)}</div><div class="lbl">${esc(lbl)}</div></div>`;
+    const btn = `<a class="btn primary" style="text-decoration:none" href="${FNS_URL}">Open the lab guide</a>`;
+    let h = head('Flow Network Security lab', 'A step-by-step build of Flow Network Security Next-Gen on a real three-node AHV cluster, with a second site for policy sync. Every step was configured and tested, and every screenshot comes from the build. Pick a phase to jump straight to it in the guide.', btn);
+    h += '<div class="cards">' + stat('3 nodes', 'AHV cluster at Site A, plus a Site B cluster') + stat('AOS 7.6', 'AHV 11.2, Prism Central pc.7.6') + stat('13 phases', 'Monitor first, then Enforce') + stat('198', 'Screenshots from the build') + '</div>';
+    h += '<h3 style="margin:26px 0 0">Phases</h3><div class="cards">' + FNS_PHASES.map((ph) => `<a class="card" style="text-decoration:none;color:inherit" href="${FNS_URL}#${ph[0]}"><div class="lbl">${esc(ph[1])}</div><div style="font-weight:600;margin:2px 0 4px">${esc(ph[2])}</div><div class="lbl">${esc(ph[3])}</div></a>`).join('') + '</div>';
+    h += '<h3 style="margin:26px 0 0">Lab VMs and categories</h3><table class="grid"><thead><tr><th>VM</th><th>IP</th><th>Role</th><th>Categories</th></tr></thead><tbody>' + FNS_VMS.map((v) => `<tr><td><b>${esc(v[0])}</b></td><td class="mono">${esc(v[1])}</td><td>${esc(v[2])}</td><td class="mono">${esc(v[3])}</td></tr>`).join('') + '</tbody></table>';
+    h += '<h3 style="margin:26px 0 0">VDI policy: access follows the user who logs on</h3><p class="lbl" style="font-size:13px;margin-top:6px">Phase 13 ties desktop access to Active Directory groups. When a user logs on, ID Based Security moves the desktop to that user\'s ADGroup category and the VDI policy applies that group\'s rules.</p>';
+    h += '<table class="grid"><thead><tr><th>Desktop state</th><th>Domain controller</th><th>Payroll web (TCP 80)</th><th>Jumpbox (TCP 22)</th></tr></thead><tbody>' +
+      '<tr><td><b>Nobody logged on</b> (ADGroup:Default)</td><td>Allowed</td><td>Blocked</td><td>Blocked</td></tr>' +
+      '<tr><td><b>Finance user</b> (ADGroup:FlowLab-Finance)</td><td>Allowed</td><td>Allowed</td><td>Blocked</td></tr>' +
+      '<tr><td><b>IT user</b> (ADGroup:FlowLab-IT)</td><td>Allowed</td><td>Allowed</td><td>Allowed</td></tr></tbody></table>';
+    h += `<p class="lbl" style="font-size:13px;margin-top:12px">The guide also records what we learned in testing: a logoff does not move a desktop back to Default, an admin logon outside the referenced groups takes the desktop out of the policy, and RDP needs UDP 3389 as well as TCP. <a href="${FNS_URL}#15-phase-13-vdi-policies-with-ad-groups-id-based-security">Go to Phase 13</a>.</p>`;
+    return h;
   };
 
   VIEWS.failure = function () {
@@ -1262,7 +1309,7 @@
         { id: 'services', icon: '⚙', label: 'Infrastructure services', view: 'management', list: 'services', count: 7 }] },
       { g: 'Workloads', items: [{ id: 'vms', icon: '▢', label: 'Virtual machines', view: 'vms', list: 'vms', count: lab.vms.length + (pcUp() ? 1 : 0) }] },
       { g: 'Operations', items: [{ id: 'failure', icon: '⚠', label: 'Failure scenarios', view: 'failure' }] },
-      { g: 'Add-ons', items: Object.keys(ADDONS).map((k) => ({ id: 'addon-' + k, icon: '+', label: ADDONS[k][0], addon: k, soon: ADDON_GUIDES[k] ? 0 : 1, guide: ADDON_GUIDES[k] ? 1 : 0 })) }
+      { g: 'Add-ons', items: Object.keys(ADDONS).map((k) => ({ id: 'addon-' + k, icon: '+', label: ADDONS[k][0], addon: k, soon: ADDON_GUIDES[k] ? 0 : 1, guide: ADDON_GUIDES[k] ? 1 : 0, view: ADDON_GUIDES[k] ? ADDON_GUIDES[k][2] : undefined })) }
     ];
   }
   function renderSide() {
@@ -1281,7 +1328,7 @@
     if (it.edit) openEditor(it.edit[0], it.edit[1]);
     else if (it.act2) { clearPanel(); $('#panel').innerHTML = '<div class="kind">Prism Central</div><h3>Not deployed</h3><p class="muted">Prism Central manages one or more clusters from one place. Deploy it once the cluster has at least 3 nodes.</p><div class="panel-actions"><button class="btn primary" data-act="deployPc">Deploy Prism Central</button></div>'; }
     else if (it.list) openList(it.list);
-    else if (it.addon && ADDON_GUIDES[it.addon]) { const a = ADDONS[it.addon], g = ADDON_GUIDES[it.addon]; $('#panel').innerHTML = `<div class="kind">Add-on: lab guide</div><h3>${esc(a[0])}</h3><p>${esc(a[1])}</p><p>${esc(g[1])}</p><div class="panel-actions"><a class="btn primary" style="text-decoration:none" href="${g[0]}">Open the lab guide</a></div><p class="muted">The add-on view in this lab is coming in a future release.</p>`; }
+    else if (it.addon && ADDON_GUIDES[it.addon]) { const a = ADDONS[it.addon], g = ADDON_GUIDES[it.addon]; $('#panel').innerHTML = `<div class="kind">Add-on: lab guide</div><h3>${esc(a[0])}</h3><p>${esc(a[1])}</p><p>${esc(g[1])}</p><div class="panel-actions"><a class="btn primary" style="text-decoration:none" href="${g[0]}">Open the lab guide</a></div><p class="muted">The middle view lists every phase. Pick one to jump straight to it in the guide.</p>`; }
     else if (it.addon) { const a = ADDONS[it.addon]; $('#panel').innerHTML = `<div class="kind">Add-on (coming soon)</div><h3>${esc(a[0])}</h3><p>${esc(a[1])}</p><p class="muted">This add-on will get its own view and objects in a future release of the lab.</p>`; }
     else clearPanel();
   }
