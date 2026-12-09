@@ -490,12 +490,13 @@
 
 # /etc/dnsmasq.d/flowlab.conf
 listen-address=198.19.235.47
-bind-interfaces
+bind-dynamic
 no-resolv
 server=198.19.250.189
 domain=lab.local
 expand-hosts
 </code></pre>
+<p>Use <code>bind-dynamic</code>, not <code>bind-interfaces</code>. With <code>bind-interfaces</code>, dnsmasq fails at boot if it starts before the NIC has its address (<code>failed to create listening socket for 198.19.235.47: Cannot assign requested address</code>) and does not retry; in this lab that happened after a power outage on December 8, 2026, and every DNS check failed with <code>connection refused</code>. <code>bind-dynamic</code> listens as soon as the address appears. If DNS answers <code>connection refused</code>, the service is down, not blocked: a Flow drop times out and shows <code>ACTION=DROP</code> on syslog01.</p>
 <pre><code class="language-bash">sudo systemctl enable --now dnsmasq
 dig @198.19.235.47 db01.lab.local +short   # expect 198.19.235.44
 </code></pre>
@@ -2500,7 +2501,7 @@ sudo chmod 600 /etc/netplan/70-flowlab-vlan2.yaml &amp;&amp; sudo netplan apply 
 <h2 id="13-phase-11-troubleshooting-drills">Phase 11: Troubleshooting drills</h2>
 <p>Break the lab deliberately, one fault at a time, and practise finding the cause. Each drill below names how to cause it and where the evidence shows up.</p>
 <h3 id="drills">Drills</h3>
-<p>Drills 1 to 3 were run on this lab on December 7, 2026. Drill 4 is written from the FNS 7.6 guide (Role-Based Access Control, Flow Network Security Roles and Permissions, Creating an Authorization Policy for FNS Next-Gen) and the Prism Central Admin Center Guide pc.7.6 (User Management); it has not been run on this lab yet. Before each drill, log in to jump01 (<code>ssh flowadmin@198.19.235.46</code>) and run <code>bash matrix.sh</code> to confirm the target state: rows 1-4, 7 and 8 OPEN, rows 5, 6, 9 and 10 BLOCKED.</p>
+<p>Drills 1 to 3 were run on this lab on December 7, 2026, and Drill 4 on December 8, 2026. Before each drill, log in to jump01 (<code>ssh flowadmin@198.19.235.46</code>) and run <code>bash matrix.sh</code> to confirm the target state: rows 1-4, 7 and 8 OPEN, rows 5, 6, 9 and 10 BLOCKED.</p>
 <h3 id="drill-1-an-isolation-policy-overrides-the-application-policy">Drill 1: an isolation policy overrides the application policy</h3>
 <p><strong>Symptom:</strong> app01 cannot reach db01 on TCP 5432, although FlowLab-App allows it.</p>
 <ol>
@@ -2563,116 +2564,101 @@ sudo chmod 600 /etc/netplan/70-flowlab-vlan2.yaml &amp;&amp; sudo netplan apply 
 <li><strong>Clean up.</strong> In <strong>Infrastructure &gt; Compute &gt; VMs</strong> tick basic01, power it off, then <strong>...</strong> &gt; <strong>Delete</strong> and confirm. The Web entity returns to VM 2.</li>
 </ol>
 <p><strong>Lesson:</strong> the policy's VM count and the realization status both include VMs that are not protected. Check the Subnet Type column in the entity's VM Details and the notes under <code>rule_realization_status</code>, and convert or move every Basic subnet before declaring an application secured.</p>
-<h3 id="drill-4-what-a-flow-policy-author-can-and-cannot-do-from-the-documentation">Drill 4: what a Flow Policy Author can and cannot do (from the documentation)</h3>
-<p>Prism Central has three built-in FNS roles: <strong>Flow Admin</strong>, <strong>Flow Policy Author</strong> and <strong>Flow Viewer</strong>. A role grants nothing until an <strong>authorization policy</strong> binds it to users and defines the entity scope (FNS guide 7.6, Flow Network Security Roles and Permissions).</p>
+<h3 id="drill-4-what-a-flow-policy-author-can-and-cannot-do">Drill 4: what a Flow Policy Author can and cannot do</h3>
+<p>Prism Central pc.7.6 ships three FNS roles: <strong>Flow Admin</strong> ("Full access to Flow operations, with categories provisioning"), <strong>Flow Policy Author</strong> ("Full Access to flow operations, except categories provisioning") and <strong>Flow Viewer</strong>. A role grants nothing until an <strong>authorization policy</strong> binds it to users and a scope. This drill gives a local user the Policy Author role and tests five actions. Run on December 8, 2026; two results differ from the FNS 7.6 role table, and the lab result is what counts.</p>
+<p><strong>Result first.</strong> A Flow Policy Author can create, update and delete policies, address groups and service groups. It cannot create categories, cannot see entity groups, cannot clone a policy that uses an entity group, and cannot assign categories to VMs from the VM screen.</p>
 <div class="tw"><table class="grid">
 <thead>
 <tr>
-<th>Action (FNS guide 7.6, Table 6)</th>
-<th>Flow Admin</th>
-<th>Flow Policy Author</th>
-<th>Flow Viewer</th>
+<th>#</th>
+<th>Action</th>
+<th>FNS 7.6 table</th>
+<th>Lab result</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Create, update, delete flow policies; import and export</td>
-<td>Yes</td>
-<td>Yes</td>
-<td>No</td>
-</tr>
-<tr>
-<td>Create, update, delete address groups and service groups</td>
-<td>Yes</td>
-<td>Yes</td>
-<td>No</td>
-</tr>
-<tr>
-<td>Assign categories to VMs (category mapping)</td>
-<td>Yes</td>
-<td>Yes</td>
-<td>No</td>
-</tr>
-<tr>
-<td>Create, update, delete categories</td>
-<td>Yes</td>
-<td>No</td>
-<td>No</td>
-</tr>
-<tr>
-<td>Create, update, delete entity groups</td>
-<td>Yes</td>
-<td>No</td>
-<td>No</td>
-</tr>
-<tr>
-<td>View entity groups</td>
-<td>Yes</td>
-<td>No</td>
-<td>Yes</td>
-</tr>
-<tr>
-<td>Create, update, delete network functions</td>
-<td>Yes</td>
-<td>No</td>
-<td>No</td>
-</tr>
-<tr>
-<td>View policies, categories, VMs, address and service groups</td>
-<td>Yes</td>
-<td>Yes</td>
-<td>Yes</td>
-</tr>
-</tbody>
-</table></div>
-<ol>
-<li><strong>Create a local user.</strong> Log in to Lenovo_PC (<code>https://198.19.235.18:9440</code>) as <code>admin</code>, open the application switcher and choose <strong>Admin Center</strong>, click <strong>IAM</strong>, open the <strong>Identities</strong> tab and add a local user: username <code>flowauthor</code>, a first and last name, an email address and a password. (The Admin Center Guide points to the Security Guide for the field-by-field procedure; the field names here are expected, not confirmed on this lab.)</li>
-<li><strong>Bind the role.</strong> In <strong>Admin Center &gt; IAM</strong>, open the <strong>Roles</strong> tab, select <strong>Flow Policy Author</strong>, then <strong>Actions &gt; Add Authorization Policy</strong>.
-   - <strong>Choose Role:</strong> confirm Flow Policy Author, <strong>Next</strong>.
-   - <strong>Define Scope:</strong> select <strong>Full access</strong> for the lab. For a client, select <strong>Configure access</strong> to limit the user, for example Flow Policy by <strong>Mode</strong> (Monitor and Save only, so the user cannot enforce) or by <strong>Owner</strong> (only policies the user created). FNS roles do not support cluster or category scoping for All Entities. Tick <strong>Allow users access to entities created by them</strong>, <strong>Next</strong>.
-   - <strong>Assign Users:</strong> select <strong>Local User</strong>, type <code>flowauthor</code> and pick it, <strong>Save</strong>.</li>
-<li><strong>Test as the Policy Author.</strong> Log out, log in to <code>https://198.19.235.18:9440</code> as <code>flowauthor</code> and try each action:</li>
-</ol>
-<div class="tw"><table class="grid">
-<thead>
-<tr>
-<th>Try</th>
-<th>Where</th>
-<th>Expected (from the role table)</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Create a category value <code>LabRole:Test</code></td>
-<td>Admin Center &gt; Categories &gt; New Category</td>
+<td>1</td>
+<td>Create a category value</td>
 <td>Refused</td>
+<td>Refused: New Category, Update and Delete greyed out, "No permission to perform this action"</td>
 </tr>
 <tr>
-<td>Assign <code>LabRole:Client</code> to prod01 and save</td>
-<td>Infrastructure &gt; Compute &gt; VMs &gt; tick prod01 &gt; ... &gt; Other Actions &gt; Manage Categories</td>
-<td>Allowed (remove it afterwards)</td>
+<td>2</td>
+<td>Assign a category to a VM (Manage Categories)</td>
+<td>Allowed</td>
+<td><strong>Refused</strong>: greyed out. The role has Create, Update, Delete and View Category Mapping, but on AHV VM only three view operations, and the VM screen needs VM update. Quarantine VMs is greyed out for the same reason</td>
 </tr>
 <tr>
+<td>3</td>
 <td>Create an entity group</td>
-<td>Infrastructure &gt; Network &amp; Security &gt; Security Policies &gt; Entity Groups &gt; Create Entity Group</td>
 <td>Refused</td>
+<td>Refused, and the user cannot even list them: "Failed to fetch Entity Groups. Failed to perform operation because user is not authorized." A policy whose secured entity is an entity group (FlowLab-App-Backend) shows <strong>Entity Hidden</strong></td>
 </tr>
 <tr>
-<td>Create an address group <code>Test-AG</code> with 192.0.2.0/24</td>
-<td>Security Policies &gt; Addresses &gt; Create Address</td>
-<td>Allowed (delete it afterwards)</td>
+<td>4</td>
+<td>Create an address group</td>
+<td>Allowed</td>
+<td>Allowed</td>
 </tr>
 <tr>
-<td>Clone FlowLab-App and <strong>Save</strong> it as a draft</td>
-<td>Security Policies &gt; List &gt; tick FlowLab-App &gt; Clone</td>
-<td>Allowed (delete the draft afterwards)</td>
+<td>5</td>
+<td>Create a policy and Save it</td>
+<td>Allowed</td>
+<td>Allowed for a new policy (Test-Author saved). <strong>Refused</strong> for a clone of FlowLab-App: "Failed to create network security policy due to User is not authorised." FlowLab-App uses the FQDN-Ubuntu-Mirror entity group in its outbound rules, which this role cannot read</td>
 </tr>
 </tbody>
 </table></div>
-<ol start="4">
-<li><strong>Clean up.</strong> As <code>admin</code>, delete the test address group and draft policy, remove <code>LabRole:Client</code> from prod01, and delete the authorization policy and the <code>flowauthor</code> user in <strong>Admin Center &gt; IAM</strong>.</li>
+<p>For a client: give policy authors this role only if someone else tags the VMs and owns the entity groups. If authors must tag VMs, build a custom role (Admin Center &gt; IAM &gt; Roles &gt; Create Role) that adds AHV VM update to the Policy Author operations, and test it the same way.</p>
+<p><strong>Step 1. Create a local user.</strong> Log in to Lenovo_PC (<code>https://198.19.235.18:9440</code>) as <code>admin</code>. Open the application switcher (top left) and choose <strong>Admin Center</strong>, click <strong>IAM</strong>, open the <strong>Identities</strong> tab and click <strong>Add Local User</strong>. Fill in First Name <code>Flow</code>, Last Name <code>Author</code>, Email (optional) <code>flow.author@lab.local</code>, Display Name (optional), Username <code>flowauthor</code> and a password; leave Language <code>en-US</code> and <strong>User Active</strong> on. Click <strong>Create</strong>. The list shows the user as Active. No password change was forced at first login.</p>
+<p><strong>Step 2. Bind the role with an authorization policy.</strong> In <strong>Admin Center &gt; IAM</strong>, open the <strong>Roles</strong> tab, tick <strong>Flow Policy Author</strong> (tick the box, do not click the name) and choose <strong>Actions &gt; Add Authorization Policy</strong>. The first time, two "Getting started with authorization policies" panels appear; click <strong>Next</strong> and <strong>Get started</strong>. The wizard has three steps:</p>
+<ol>
+<li><strong>Choose Role.</strong> Click the pencil next to the default name and enter <code>FlowLab-PolicyAuthor</code>. Select Role shows <strong>Flow Policy Author, System Role, 38 operations in role</strong>, grouped by entity type (expand any group to see its operations). Click <strong>Next</strong>.</li>
+<li><strong>Define Scope.</strong> Select <strong>Full access: all entity types &amp; instances</strong>. Keep <strong>Future Access: Automatically grant access to new entity types that are added to this role in the future</strong> ticked. Click <strong>Next</strong>.</li>
+<li><strong>Identities.</strong> Leave the selector on <strong>Local User</strong>, type <code>flowauthor</code> and pick it; it appears as a chip. Click <strong>Save</strong>.</li>
 </ol>
-<p>The FNS 7.6 guide lists these RBAC limits: no bulk operations on policies for a custom role; import and export always cover all policies (no selective export, and exporting needs permission on every policy); importing revokes a user's RBAC permissions on the imported policies unless they have full access; and a user can see policies even without access to their VPC.</p>
+<p>The policy then shows in <strong>IAM &gt; Authorization Policies</strong> with Role Flow Policy Author and Assigned Users 1.</p>
+<figure><img loading="lazy" src="img/S11-04f-choose-role.webp" alt="Choose Role: Flow Policy Author, 38 operations in role"><figcaption>Choose Role: Flow Policy Author, 38 operations in role</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S11-04g-define-scope.webp" alt="Define Scope: Full access, Future Access ticked"><figcaption>Define Scope: Full access, Future Access ticked</figcaption></figure>
+
+<p><strong>Scoping for a client.</strong> Under Define Scope, <strong>Configure access: select entity types &amp; instances</strong> opens an Entity Type, Filters and Search bar. For <strong>Flow Policy</strong> the filters are <strong>Individual Entity</strong>, <strong>Owner</strong>, <strong>Mode</strong> and <strong>Policy Scope</strong>; Mode can limit an author to Save and Monitor so they cannot enforce. Configure access also shows <strong>Automatic Access: Allow users access to entities created by them</strong>. The FNS 7.6 guide notes that FNS roles do not support cluster or category scoping for All Entities.</p>
+<figure><img loading="lazy" src="img/S11-04r4-flow-policy-filters.webp" alt="Configure access: filters for Flow Policy"><figcaption>Configure access: filters for Flow Policy</figcaption></figure>
+
+<p><strong>Step 3. Test as the Policy Author.</strong> Click <strong>admin</strong> (top right) &gt; <strong>Sign Out</strong>, then log in to <code>https://198.19.235.18:9440</code> as <code>flowauthor</code>. The top bar shows the Display Name. Try each action:</p>
+<ol>
+<li><strong>Category.</strong> Application switcher &gt; <strong>Admin Center &gt; Categories</strong>. New Category, Update and Delete are greyed out.</li>
+<li><strong>VM category.</strong> Application switcher &gt; <strong>Infrastructure &gt; Compute &gt; VMs</strong>, click <strong>prod01</strong>, then <strong>More &gt; Other Actions</strong>. Manage Categories is greyed out.</li>
+<li><strong>Entity group.</strong> <strong>Infrastructure &gt; Network &amp; Security &gt; Security Policies</strong>. A red banner reports that entity groups cannot be fetched.</li>
+<li><strong>Address group.</strong> <strong>Security Policies &gt; Addresses &gt; Create Address</strong>, name <code>Test-AG</code>, subnet <code>192.0.2.0/24</code>, <strong>Save</strong>. It is created.</li>
+<li><strong>Policy.</strong> <strong>Security Policies &gt; List &gt; Create Security Policy</strong>, type <strong>Application</strong>, name <code>Test-Author</code>, <strong>Next</strong>. Add Secured Entity: VM, category <code>FlowLabTier:web</code>, <strong>Apply</strong>. Add Source: category <code>LabRole:Client</code>, <strong>Apply</strong>, connect it to the web entity with TCP 80. <strong>Next</strong>, keep <strong>Save</strong>, <strong>Confirm</strong>. It is created with status Saved. Then tick <strong>FlowLab-App &gt; Clone</strong>, keep <strong>Save</strong> on Review and confirm: the clone is refused.</li>
+</ol>
+<figure><img loading="lazy" src="img/S11-04k-category-refused.webp" alt="Categories: no permission"><figcaption>Categories: no permission</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S11-04l-manage-categories-refused.webp" alt="prod01: Manage Categories greyed out"><figcaption>prod01: Manage Categories greyed out</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S11-04m-entity-groups-refused.webp" alt="Entity groups: user is not authorized"><figcaption>Entity groups: user is not authorized</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S11-04n-address-group-allowed.webp" alt="Address group Test-AG created"><figcaption>Address group Test-AG created</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S11-04p2-test-author-saved.webp" alt="Test-Author saved; FlowLab-App-Backend shows Entity Hidden"><figcaption>Test-Author saved; FlowLab-App-Backend shows Entity Hidden</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S11-04o-clone-save-refused.webp" alt="Clone of FlowLab-App refused"><figcaption>Clone of FlowLab-App refused</figcaption></figure>
+
+<p><strong>Step 4. Read the role, not the PDF.</strong> As <code>admin</code>, in <strong>Admin Center &gt; IAM &gt; Roles</strong>, click the role name <strong>Flow Policy Author</strong> and expand each entity type. AHV VM has View Existing Virtual Machine, View Virtual Machine and View Virtual Machine NIC only; Category Mapping has Create, Delete, Update and View; Flow Policy has Create, Delete, Export, Import, Update, View and View Rules; Network Function has View only; there is no entity group entry.</p>
+<figure><img loading="lazy" src="img/S11-04q1-role-ahv-vm-ops.webp" alt="AHV VM: view operations only"><figcaption>AHV VM: view operations only</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S11-04q3-role-flow-policy-ops.webp" alt="Flow Policy: seven operations"><figcaption>Flow Policy: seven operations</figcaption></figure>
+
+<p><strong>Step 5. Clean up as <code>admin</code>.</strong></p>
+<ol>
+<li><strong>Infrastructure &gt; Network &amp; Security &gt; Security Policies &gt; List</strong>, tick <strong>Test-Author</strong>, <strong>Delete</strong>, type <code>DELETE</code>.</li>
+<li><strong>Security Policies &gt; Addresses</strong>, tick <strong>Test-AG</strong>, <strong>Delete</strong>.</li>
+<li><strong>Admin Center &gt; IAM &gt; Authorization Policies</strong>, tick <strong>FlowLab-PolicyAuthor</strong>, <strong>Actions &gt; Delete</strong> (the menu offers Edit, Duplicate and Delete).</li>
+<li><strong>Admin Center &gt; IAM &gt; Identities</strong>, tick <strong>flowauthor</strong>, <strong>Actions &gt; Deactivate</strong>. Local users have Edit, Change Password and Deactivate in this menu; there is no Delete.</li>
+<li>Log in to jump01 (<code>ssh flowadmin@198.19.235.46</code>) and run <code>bash matrix.sh</code>: rows 1-4, 7 and 8 OPEN, rows 5, 6, 9 and 10 BLOCKED.</li>
+</ol>
+<p>The FNS 7.6 guide also lists these RBAC limits: no bulk operations on policies for a custom role; import and export always cover all policies; importing revokes a user's RBAC permissions on the imported policies unless they have full access; and a user can see policies even without access to their VPC.</p>
 <h3 id="further-drills-not-run-yet">Further drills (not run yet)</h3>
 <ul>
 <li class="todo"><strong>Missing hit logs.</strong> In <strong>Admin Center &gt; Settings &gt; Syslog Server</strong>, clear the <strong>Security Policy Hit Logs</strong> module and save. Saving in the console overwrites the nCLI module set in Phase 4, so afterwards log in to a CVM (<code>ssh nutanix@198.19.235.22</code>) and run <code>ncli rsyslog-config ls-servers</code> to see what remains, then restore the module with the Phase 4 nCLI commands.</li>
@@ -2735,145 +2721,118 @@ sudo grep -h &quot;DST=&lt;ip&gt;&quot; /var/log/remote/*.log | grep &quot;ACTIO
 <pre><code class="language-bash">nutanix@cvm$ ncc health_checks network_checks conntrack_connection_limit_check
 </code></pre>
 <h2 id="14-phase-12-site-b-and-multi-prism-central-policy-sync">Phase 12: Site B and multi Prism Central policy sync</h2>
-<p>This phase brings CIC-Cisco-PC up to the same state as Lenovo_PC and synchronizes the lab policies across the paired availability zones, so a workload recovered on CIC-Cisco-NTX arrives already protected. It is the step that matters most for a client with two sites.</p>
-<h3 id="step-1-enable-flow-and-fns-on-site-b">Step 1: Enable Flow and FNS on Site B</h3>
-<p>On CIC-Cisco-PC (https://198.19.250.123:9440), repeat Phase 2 (Flow in Integrated mode, then <code>FlowLab-VLAN</code> on CIC-Cisco-NTX using VLAN 991 and the Site B row of the subnet plan) and Phase 3 (FNS Next-Gen). Use the same subnet name. Do not create categories or policies by hand on Site B; the sync brings them. Capture the repeats as <code>S2-xxB</code> and <code>S3-xxB</code>, plus S12-01.</p>
-<p>CIC-Cisco-PC already lists Network Controller 7.6.0 (Phase 1, S1-01PB), so on Site B the Phase 2 enablement step becomes a check. Open <strong>Flow Management</strong> on CIC-Cisco-PC and record whether Flow is enabled, the deployment mode and the controller health. Continue only if the mode is Integrated, matching Lenovo_PC. Then apply any Network Controller update LCM offers, create <code>FlowLab-VLAN</code> on VLAN 991 and enable FNS.</p>
-<p><strong>S12-01.</strong> CIC-Cisco-PC <strong>Flow Management</strong>, captured before any Phase 12 work:</p>
-<figure><img loading="lazy" src="img/S12-01-cisco-flow-management-1.webp" alt="CIC-Cisco-PC Flow Management: Integrated with Prism Central, Health Good, version 7.6.0"><figcaption>CIC-Cisco-PC Flow Management: Integrated with Prism Central, Health Good, version 7.6.0</figcaption></figure>
+<p>This phase brings CIC-Cisco-PC up to the same Flow state as Lenovo_PC and synchronizes the lab policies to it, so a workload recovered on CIC-Cisco-NTX would arrive already protected. Run on December 8, 2026. Result: Site B received FlowLab-App, FlowLab-DevProd and FlowLab-DNS with every category, address group and entity group they use, already <strong>Enforced</strong>, without creating anything by hand on Site B.</p>
+<p><strong>Where:</strong> CIC-Cisco-PC (<code>https://198.19.250.123:9440</code>) managing CIC-Cisco-NTX, and Lenovo_PC (<code>https://198.19.235.18:9440</code>) for the sync. Do not create categories or policies by hand on Site B: the sync brings them, and objects with the same name created on both sides conflict.</p>
+<h3 id="step-1-check-site-b-before-changing-it">Step 1: Check Site B before changing it</h3>
+<ol>
+<li><strong>Flow Management.</strong> Log in to CIC-Cisco-PC as <code>admin</code>. Open the application switcher and choose <strong>Infrastructure</strong>, scroll the left pane to the bottom, click <strong>Prism Central Settings</strong> and select <strong>Flow Management</strong> under <strong>Flow</strong>. Continue only if the Controller shows Mode <strong>Integrated with Prism Central (Network Controller)</strong>, the same mode as Lenovo_PC, Health <strong>Good</strong> and Version <strong>7.6.0</strong>. In this lab the Network Controller was already deployed on CIC-Cisco-PC, so Phase 2 step 1 is a check here, not an enablement. Flow Network Security shows <strong>Not Enabled</strong>.</li>
+<li><strong>Subnets on the cluster.</strong> Go to <strong>Infrastructure &gt; Network &amp; Security &gt; Subnets</strong> and look at the CIC-Cisco-NTX subnets. In this lab all eight were VLAN Basic, none on VLAN 991 (the cluster management network shows as <code>VLAN_198.19.250.120</code>, VLAN ID 0, untagged). If a VLAN Basic subnet already used VLAN 991 with live VMs, stop and plan how to add the managed subnet before creating it.</li>
+<li><strong>LCM.</strong> Application switcher &gt; <strong>Admin Center &gt; LCM</strong>, <strong>Perform Inventory</strong>, then open <strong>Updates</strong>. No Network Controller or Flow Network Security update was offered (only Cisco Device Connector, Files Manager, Marketplace Bundle and Security Dashboard CVE Data); Network Controller stayed at 7.6.0, the same version as Lenovo_PC.</li>
+<li><strong>IP pool.</strong> Log in to jump01 (<code>ssh flowadmin@198.19.235.46</code>) and confirm the pool .167 to .173 and the IPAM DHCP server address .190 (the last usable address of 198.19.250.128/26) do not answer:</li>
+</ol>
+<pre><code class="language-bash">for i in $(seq 167 173) 190; do ping -c1 -W1 198.19.250.$i &gt;/dev/null &amp;&amp; echo &quot;198.19.250.$i IN USE&quot; || echo &quot;198.19.250.$i free&quot;; done
+for i in $(seq 167 173) 190; do dig -x 198.19.250.$i @198.19.250.189 +short | sed &quot;s/^/198.19.250.$i -&gt; /&quot;; done
+</code></pre>
+<p>All eight answered <code>free</code>. The reverse lookups returned old names for .167 to .173 (nsx01, sddcm and similar): stale records in the lab DNS, not live hosts. A reverse DNS name does not prove an address is in use, and no ping reply does not prove it is free; use both, plus the gateway ARP table at a client.</p>
+<figure><img loading="lazy" src="img/S12-02a-cisco-subnets.webp" alt="CIC-Cisco-NTX subnets: eight VLAN Basic subnets, none on VLAN 991"><figcaption>CIC-Cisco-NTX subnets: eight VLAN Basic subnets, none on VLAN 991</figcaption></figure>
 
-<figure><img loading="lazy" src="img/S12-01-cisco-flow-management-2.webp" alt="CIC-Cisco-PC Flow Management: Flow Network Security not enabled, 4/4 pre-checks, cluster compatible"><figcaption>CIC-Cisco-PC Flow Management: Flow Network Security not enabled, 4/4 pre-checks, cluster compatible</figcaption></figure>
+<h3 id="step-2-create-flowlab-vlan-on-cic-cisco-ntx">Step 2: Create FlowLab-VLAN on CIC-Cisco-NTX</h3>
+<p>On CIC-Cisco-PC go to <strong>Infrastructure &gt; Network &amp; Security &gt; Subnets</strong> and click <strong>Create Subnet</strong>:</p>
+<ol>
+<li><strong>General:</strong> Name <code>FlowLab-VLAN</code> (the same name as Site A, so a recovery plan can map FlowLab-VLAN to FlowLab-VLAN), Type <strong>VLAN</strong>, Project <code>_internal</code>, Cluster <strong>CIC-Cisco-NTX</strong>, Virtual Switch <code>vs0</code>, VLAN ID <strong>991</strong>, External Connectivity for VPCs <strong>No</strong>.</li>
+<li><strong>IP Address Management:</strong> IP Assignment Service <strong>Nutanix IPAM</strong>, Network IP Address / Prefix <code>198.19.250.128/26</code>, Gateway <code>198.19.250.129</code>, IP pool <code>198.19.250.167</code> to <code>198.19.250.173</code>; click the blue check mark to save the pool row.</li>
+<li><strong>Domain Settings:</strong> Domain Name Servers <code>198.19.250.173</code> (where infra01 would run after a recovery) and <code>198.19.250.189</code>, Domain Search <code>lab.local</code>, Domain Name <code>lab.local</code>.</li>
+<li><strong>Advanced Configuration:</strong> clear <strong>VLAN Basic Networking</strong>. Click <strong>Create</strong>.</li>
+</ol>
+<p>The row shows Type VLAN with no Basic tag, VLAN 991, <code>198.19.250.128/26</code>, CIC-Cisco-NTX. The summary shows 60 IPs available, 4 used in the subnet (network, gateway, the IPAM DHCP server .190 and broadcast), 7 free in the pool and 53 free outside it.</p>
+<figure><img loading="lazy" src="img/S12-04d-cisco-flowlab-vlan.webp" alt="FlowLab-VLAN on CIC-Cisco-NTX, managed, VLAN 991"><figcaption>FlowLab-VLAN on CIC-Cisco-NTX, managed, VLAN 991</figcaption></figure>
 
+<figure><img loading="lazy" src="img/S12-04e-cisco-flowlab-vlan-summary.webp" alt="FlowLab-VLAN summary on Site B"><figcaption>FlowLab-VLAN summary on Site B</figcaption></figure>
+
+<p>VLAN 991 must be trunked on the CIC-Cisco-NTX host uplinks. Nothing in Prism shows that; it is proven only when a VM on this subnet reaches the gateway .129.</p>
+<h3 id="step-3-enable-fns-next-gen-on-cic-cisco-pc">Step 3: Enable FNS Next-Gen on CIC-Cisco-PC</h3>
+<ol>
+<li>Note the size of the Prism Central VM: <strong>Infrastructure &gt; Compute &gt; VMs &gt; PC-CiC-1</strong>, Summary tab. Before: <strong>14 vCPUs, 66 GiB</strong>.</li>
+<li><strong>Prism Central Settings &gt; Flow Management</strong>, under Flow Network Security click <strong>View Details</strong>, then <strong>Re-run checks</strong>. All four pre-checks are Successful: All Prism Central VMs are powered on, Hypervisor type is AHV, Check for Network Controller Enablement, Network Controller version &gt;= 3.0.0 needed.</li>
+<li>Click <strong>Enable Flow Network Security</strong>. No confirmation dialog appears; the section shows <strong>Enabling... (0%)</strong> with <strong>View task details</strong>, then <strong>Flow Network Security Next-Gen, Enabled, Up to 25000 Secured VMs</strong>. Lenovo_PC showed 12,500; the figure appears to follow the Prism Central VM size (CIC-Cisco-PC is the larger VM). <strong>Verify in your build</strong></li>
+<li>PC-CiC-1 after: <strong>14 vCPUs, 68 GiB</strong>, the same +2 GiB and no vCPU measured on Lenovo_PC.</li>
+<li><strong>Network &amp; Security &gt; Security Policies</strong> lists only Quarantine Forensic Policy and Quarantine Strict Policy, both Enforced. <strong>Monitoring &gt; Alerts</strong> filtered to Resolved: No shows no alerts.</li>
+</ol>
+<figure><img loading="lazy" src="img/S12-05b-cisco-fns-prechecks.webp" alt="Pre-checks on CIC-Cisco-PC"><figcaption>Pre-checks on CIC-Cisco-PC</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S12-05d-cisco-fns-enabled.webp" alt="FNS Next-Gen enabled on CIC-Cisco-PC"><figcaption>FNS Next-Gen enabled on CIC-Cisco-PC</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S12-05e-pc-cic-after-fns.webp" alt="PC-CiC-1 after FNS: 14 vCPUs, 68 GiB"><figcaption>PC-CiC-1 after FNS: 14 vCPUs, 68 GiB</figcaption></figure>
+
+<h3 id="step-4-synchronize-the-policies-from-lenovo_pc">Step 4: Synchronize the policies from Lenovo_PC</h3>
+<p>The procedure is in the Nutanix Disaster Recovery Guide pc.7.6, "Enabling Synchronization of Flow Network Security Policies"; the FNS guide only points there. Requirements: AOS 7.0 or later on both clusters, the availability zones paired (CIC-Cisco-PC lists Lenovo_PC as <strong>Reachable</strong> under <strong>Administration &gt; Availability Zones</strong>), the Network Controller and FNS Next-Gen 5.1.0 or later on both Prism Central instances. Nutanix Disaster Recovery does <strong>not</strong> need to be enabled for policy sync; <strong>Prism Central Settings &gt; Enable Disaster Recovery</strong> is needed only for protection policies and recovery plans, and it adds 4 GB of memory to a small Prism Central VM and 8 GB to a large one.</p>
+<ol>
+<li>Log in to Lenovo_PC as <code>admin</code>, the Prism Central where the policies exist. Application switcher &gt; <strong>Infrastructure</strong>, then in the left pane <strong>Administration &gt; Entity Sync</strong>. The <strong>Prism Central</strong> tab lists no entities yet.</li>
+<li>Click <strong>Sync Configuration</strong>. Protection Policies &amp; Recovery Plans and Storage Policies are marked <strong>System Enabled Sync</strong>. Under <strong>Sync Security Policies</strong>, turn the switch to <strong>Enable</strong>. No pre-check screen appeared in this lab, although the DR guide describes one.</li>
+<li>Click <strong>Select Security Policies</strong>. <strong>Add Security Policies to Sync</strong> lists every user policy with VLAN scope. Tick <strong>FlowLab-App</strong>, <strong>FlowLab-DevProd</strong> and <strong>FlowLab-DNS</strong>. Leave <strong>FlowLab-App-Backend</strong> unticked: its secured entity depends on FlowLab-VLAN2, which does not exist on Site B. Click <strong>Add</strong>.</li>
+<li>Click <strong>Save</strong>, then <strong>Save</strong> again in <strong>Save Sync Configuration</strong>. The dialog warns that new entities start syncing in both directions at once, and that a policy removed from sync stays on both Prism Central instances until you delete it by hand.</li>
+<li>The Entity Sync list now shows every synced object with Sync Location <strong>CIC-Cisco-PC</strong> and Sync Status <strong>In Sync</strong>: the three policies, the <code>Admin-Workstations</code> address group, the <code>FlowLabTier</code> and <code>LabRole</code> categories and the <code>FQDN-Ubuntu-Mirror</code> entity group.</li>
+</ol>
+<figure><img loading="lazy" src="img/S12-07b-sync-security-policies-enabled.webp" alt="Sync Security Policies enabled"><figcaption>Sync Security Policies enabled</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S12-07c2-three-selected.webp" alt="Three policies selected; FlowLab-App-Backend left out"><figcaption>Three policies selected; FlowLab-App-Backend left out</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S12-07d3-entities-in-sync.webp" alt="Entity Sync: policies, categories, address group and entity group In Sync"><figcaption>Entity Sync: policies, categories, address group and entity group In Sync</figcaption></figure>
+
+<p><strong>Check on Site B.</strong> On CIC-Cisco-PC open <strong>Infrastructure &gt; Network &amp; Security &gt; Security Policies</strong>. FlowLab-App (Application), FlowLab-DevProd (Isolation) and FlowLab-DNS (Shared Service) are listed, scope VLAN, owner project <code>_internal</code>, all <strong>Enforced</strong>: the enforcement mode syncs with the policy, so a policy still in Monitor on Site A would arrive in Monitor. Open FlowLab-App: the same five inbound and four outbound rules, every count 0 because no lab VM runs on Site B yet. <strong>Entity Groups</strong> lists FQDN-Ubuntu-Mirror and <strong>Addresses</strong> lists Admin-Workstations with 198.18.0.0/24.</p>
+<figure><img loading="lazy" src="img/S12-07e-cisco-policies-synced.webp" alt="Site B: the three synced policies, Enforced"><figcaption>Site B: the three synced policies, Enforced</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S12-07f-cisco-flowlab-app.webp" alt="Site B: FlowLab-App with its rules, address group and entity group"><figcaption>Site B: FlowLab-App with its rules, address group and entity group</figcaption></figure>
+
+<p>What the sources say and what the lab showed:</p>
 <div class="tw"><table class="grid">
 <thead>
 <tr>
-<th>Field</th>
-<th>CIC-Cisco-PC today</th>
+<th>Topic</th>
+<th>Source</th>
+<th>Lab</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Mode</td>
-<td>Integrated with Prism Central (Network Controller)</td>
+<td>Entity groups sync</td>
+<td>FNS 7.6 guide: yes. DR guide pc.7.6: lists only categories, address groups and service groups</td>
+<td>Yes. The Sync Configuration page and the Entity Sync list include entity groups</td>
 </tr>
 <tr>
-<td>Deployment cluster</td>
-<td>CIC-Cisco-NTX</td>
+<td>Scopes that sync</td>
+<td>FNS 7.6 guide: Global, VLAN only and VPC in category; VPC name needs the NVD script (KB 12253). DR guide: VLAN only, VPC not supported</td>
+<td>Not tested; every lab policy is VLAN only</td>
 </tr>
 <tr>
-<td>Health</td>
-<td>Good</td>
+<td>Limit</td>
+<td>DR guide: up to 1,000 policies</td>
+<td>Not tested</td>
 </tr>
 <tr>
-<td>Controller version</td>
-<td>7.6.0</td>
-</tr>
-<tr>
-<td>Resiliency</td>
-<td>Not resilient to Prism Central failure; no Prism Central backup; not scaled out</td>
-</tr>
-<tr>
-<td>Flow VLAN Networking</td>
-<td>Enabled, up to 5,000 subnets</td>
-</tr>
-<tr>
-<td>Flow Virtual Networking</td>
-<td>Enabled, up to 5,000 subnets and 500 VPCs</td>
-</tr>
-<tr>
-<td>Flow Network Security</td>
-<td>Not enabled, 4/4 pre-checks successful</td>
-</tr>
-<tr>
-<td>Compatible clusters</td>
-<td>CIC-Cisco-NTX, AOS 7.6.0.8, AHV 11.2.0.4, Supported</td>
+<td>Hit logs and visualization</td>
+<td>Not synchronized</td>
+<td>Site B shows no discovered traffic</td>
 </tr>
 </tbody>
 </table></div>
-<p>The mode is Integrated, the same mode Lenovo_PC will use, so Phase 12 can continue. The three resiliency items are flagged because this is a single VM Prism Central with no backup. That is acceptable in a lab. For a client, configure Prism Central backup at minimum, since the Network Controller and every Flow policy live inside Prism Central in Integrated mode.</p>
-<p>Notice the two buttons under the Controller: <strong>Deploy Standalone Mode</strong> starts the one way move to Standalone, and <strong>Disable Controller</strong> removes the controller. Neither is part of this guide.</p>
-<h3 id="step-2-confirm-the-sync-requirements">Step 2: Confirm the sync requirements</h3>
-<p>The requirements below are from the FNS 5.2 guide. Your 7.6 stack is above every version floor, but confirm the list against the FNS 7.6 guide. <strong>Verify in your build</strong></p>
-<ul>
-<li class="todo">Availability zones paired (already true for this lab).</li>
-<li class="todo">Network Controller enabled on both Prism Central instances.</li>
-<li class="todo">FNS Next-Gen enabled on both, same version.</li>
-<li class="todo">Policies to sync use <strong>VLAN only</strong> scope. Global, VPC in category and VPC name policies do not sync. Every policy in this lab is VLAN only, so all of them qualify.</li>
-</ul>
-<h3 id="step-3-select-the-policies-to-synchronize">Step 3: Select the policies to synchronize</h3>
+<p>The Entity Sync page also has a <strong>Recovery Configuration Store</strong> tab, which backs up recovery plans, their subnets and categories to an object store so a new Prism Central can restore them. It is not used in this lab.</p>
+<h3 id="step-5-prove-it-with-a-test-failover-not-run-in-this-lab">Step 5: Prove it with a test failover (not run in this lab)</h3>
+<p>A test failover is the step that proves a workload arrives protected on the other site. It is not part of this lab, but run it at a client before go-live:</p>
 <ol>
-<li>On Lenovo_PC, select <code>FlowLab-App</code>, <code>FlowLab-DevProd</code> and <code>FlowLab-DNS</code> for synchronization to CIC-Cisco-PC. Lenovo_PC lists Entity Sync under Administration in the left pane, and the FNS roles include a Sync Entity Sync Policy permission, so Administration &gt; Entity Sync is the likely place to configure it. Not confirmed yet. <strong>Verify in your build</strong></li>
-<li>The categories, address groups and service groups those policies use are synchronized with them.</li>
-<li>On CIC-Cisco-PC, open <strong>Security Policies</strong> and confirm all three appear with their categories.</li>
+<li>Enable Nutanix Disaster Recovery on both Prism Central instances (<strong>Prism Central Settings &gt; Enable Disaster Recovery</strong>; mind the extra 4 to 8 GB of memory per Prism Central VM).</li>
+<li>Create a protection policy for the application categories with the remote cluster as the recovery location, and wait for the first recovery point.</li>
+<li>Create a recovery plan that maps the Site A subnet to the Site B subnet with the same name and, if the sites use different subnets, a per-VM IP mapping.</li>
+<li>Run a <strong>test</strong> failover, rerun the traffic tests against the recovered VMs, then clean up the test.</li>
 </ol>
-<p>Sync is bidirectional, and a maximum of 80 policies can be synchronized. Hit logs and visualization are not synchronized: on CIC-Cisco-PC a synced policy has an audit trail but no hit logs or traffic view until workloads run there.</p>
-<h3 id="step-4-prove-it-with-a-recovery-optional">Step 4: Prove it with a recovery (optional)</h3>
-<ol>
-<li>Create a protection policy on Lenovo_PC for the <code>AppType:Employee_Payroll</code> category with CIC-Cisco-NTX as the recovery location. Add infra01, client01 and jump01 to it too, since the tests need them.</li>
-<li>Create a recovery plan that maps <code>FlowLab-VLAN</code> (VLAN 962) to <code>FlowLab-VLAN</code> (VLAN 991), with a per-VM IP mapping into the free block 198.19.250.167 to .173:</li>
-</ol>
-<div class="tw"><table class="grid">
-<thead>
-<tr>
-<th>VM</th>
-<th>Site A IP</th>
-<th>Recovered IP on Site B</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>web01</td>
-<td>198.19.235.41</td>
-<td>198.19.250.167</td>
-</tr>
-<tr>
-<td>web02</td>
-<td>198.19.235.42</td>
-<td>198.19.250.168</td>
-</tr>
-<tr>
-<td>app01</td>
-<td>198.19.235.43</td>
-<td>198.19.250.169</td>
-</tr>
-<tr>
-<td>db01</td>
-<td>198.19.235.44</td>
-<td>198.19.250.170</td>
-</tr>
-<tr>
-<td>client01</td>
-<td>198.19.235.45</td>
-<td>198.19.250.171</td>
-</tr>
-<tr>
-<td>jump01</td>
-<td>198.19.235.46</td>
-<td>198.19.250.172</td>
-</tr>
-<tr>
-<td>infra01</td>
-<td>198.19.235.47</td>
-<td>198.19.250.173</td>
-</tr>
-</tbody>
-</table></div>
-<p>The Site B addresses no longer follow a single offset from Site A, so each VM gets an explicit entry in the recovery plan's IP mapping. Confirm the recovery plan on pc.7.6 accepts per-VM custom IP mapping. <strong>Verify in your build</strong></p>
-<ol start="3">
-<li>Run a test failover to CIC-Cisco-NTX. Update infra01's <code>/etc/hosts</code> and <code>listen-address</code> to the .250 addresses after recovery, or the DNS tests fail for the wrong reason.</li>
-<li>On the recovered VMs, rerun traffic matrix rows 1 to 6 against the .250 addresses. They should match Phase 7 without any policy work on CIC-Cisco-PC.</li>
-<li>Clean up the test failover.</li>
-</ol>
-<p><strong>Variant: keep the IPs.</strong> VLAN 991 is trunked to both clusters, so the same Layer 2 segment exists at both sites. If the FlowLab VMs lived on VLAN 991 at Site A, a recovery to Site B could keep every IP and skip the IP mapping table. This guide keeps the lab on VLAN 962 at Site A and runs the re-IP version, for three reasons:</p>
+<p>Two limits decide whether the policies still fit after a re-IP recovery (FNS 7.6 guide, multi-Prism Central DR):</p>
 <ul>
-<li>Most clients have different subnets per site, so re-IP on recovery is the more useful rehearsal.</li>
-<li>A <strong>test</strong> failover on a shared VLAN brings up copies with the same IPs as the running VMs, which creates duplicate addresses. Keeping the IPs only works with a <strong>planned</strong> failover, where the Site A VMs are shut down first.</li>
-<li>VLAN 991 also carries the lab DNS server at 198.19.250.189, so keeping the lab off it limits what a policy mistake can break.</li>
+<li><strong>IP mapping is supported only when the policy uses categories</strong> in Secured Entities, Inbound and Outbound rules. It is not supported when a rule uses a subnet or an address group. In this lab, FlowLab-DNS (inbound source subnet 198.19.235.32/27) and FlowLab-App (Admin-Workstations address group) would not follow the VMs to 198.19.250.x; the category-based rules would. Build cross-site policies from categories.</li>
+<li>Cross-cluster live migration of VMs attached to FNS policies is not supported in the multi-Prism Central case; use cold migration or DR recovery.</li>
 </ul>
-<p>If you want to rehearse the keep-the-IPs case, run it as a planned failover, give both clusters' managed subnets on VLAN 991 non-overlapping IPAM pools, and save it for the Flow Virtual Networking guide, where stretched Layer 2 is a topic in its own right.</p>
-<p>Known limits for this pattern: DR based and on demand cross cluster live migration are not supported for synced policies, and cross cluster live migration of VMs attached to FNS policies is not supported at all. Use cold migration or DR recovery.</p>
+<p>A shared VLAN at both sites would avoid the re-IP, but a <strong>test</strong> failover on a shared VLAN brings up copies with the same IPs as the running VMs. Keep-the-IPs recovery works only as a <strong>planned</strong> failover with the source VMs shut down.</p>
 <h3 id="76-note-on-projects">7.6 note on projects</h3>
-<p>FNS 7.6 supports Entity Sync and Prism Central DR only for the default project (<code>_internal</code>). Every lab object already lives there on Lenovo_PC, so the synced policies land in the default project on CIC-Cisco-PC as well.</p>
+<p>FNS 7.6 supports Entity Sync and Prism Central DR only for the default project (<code>_internal</code>). Every lab object lives there, so the synced policies land in <code>_internal</code> on CIC-Cisco-PC as well.</p>
 <h2 id="15-phase-13-vdi-policies-with-ad-groups-id-based-security">Phase 13: VDI policies with AD groups (ID Based Security)</h2>
 <p>FNS can secure virtual desktops by <strong>Active Directory group</strong>: the rules follow the user who logs on, not the VM. Two features work together:</p>
 <ul>
@@ -2957,9 +2916,9 @@ sudo grep -h &quot;DST=&lt;ip&gt;&quot; /var/log/remote/*.log | grep &quot;ACTIO
 </thead>
 <tbody>
 <tr>
-<td>dc01</td>
-<td>198.19.235.51</td>
-<td>Domain controller and DNS for <code>flowlab.local</code></td>
+<td>LABDC01</td>
+<td>198.19.250.189</td>
+<td>Existing lab domain controller and DNS for <code>LAB.local</code> (on Lenovo-Cluster)</td>
 <td>2 vCPU, 4 GiB, 60 GiB disk</td>
 </tr>
 <tr>
@@ -3024,7 +2983,7 @@ sudo grep -h &quot;DST=&lt;ip&gt;&quot; /var/log/remote/*.log | grep &quot;ACTIO
 <tbody>
 <tr>
 <td>vdi01 before any domain logon (<code>ADGroup:Default</code>)</td>
-<td>dc01 (AD services)</td>
+<td>LABDC01 (AD services)</td>
 <td>Allowed</td>
 </tr>
 <tr>
@@ -3054,172 +3013,490 @@ sudo grep -h &quot;DST=&lt;ip&gt;&quot; /var/log/remote/*.log | grep &quot;ACTIO
 </tr>
 </tbody>
 </table></div>
-<h3 id="vdi-01-build-dc01">VDI-01. Build dc01</h3>
+<h3 id="vdi-01-check-the-domain-controller">VDI-01. Check the domain controller</h3>
+<p>This lab uses the existing lab domain controller instead of building a new one: <strong>LABDC01.LAB.local</strong> at <code>198.19.250.189</code>, Windows Server 2022 with AD DS and DNS, domain <code>LAB.local</code> (NetBIOS <code>LAB</code>), forest and domain functional level Windows 2016. It is the only DC in the domain and it is a global catalog. At a client, run the same checks against every domain controller the desktops authenticate to.</p>
 <ol>
-<li>In Prism Central go to <strong>Infrastructure &gt; Compute &gt; VMs &gt; Create VM</strong>. Name <code>dc01</code>, 2 vCPU, 4 GiB, a 60 GiB disk on the default container, a CD-ROM with the Windows Server 2022 image, and one NIC on <strong>FlowLab-VLAN</strong> with <strong>Assign Static IP</strong> <code>198.19.235.51</code>. Boot type UEFI. Power it on and open <strong>Launch Console</strong>.</li>
-<li>Install Windows Server 2022 Standard (Desktop Experience). Set the local Administrator password.</li>
-<li>In the VM console, open PowerShell as Administrator and set the network and the domain:</li>
+<li>Log in to LABDC01 (<code>198.19.250.189</code>) as <code>LAB\Administrator</code>, through <strong>Launch Console</strong> on the VM or Remote Desktop. Open PowerShell as Administrator and run:</li>
 </ol>
-<pre><code class="language-powershell">$if = (Get-NetAdapter | Where-Object Status -eq Up).Name
-New-NetIPAddress -InterfaceAlias $if -IPAddress 198.19.235.51 -PrefixLength 27 -DefaultGateway 198.19.235.33
-Set-DnsClientServerAddress -InterfaceAlias $if -ServerAddresses 127.0.0.1
-Rename-Computer -NewName dc01 -Restart
+<pre><code class="language-powershell">Get-ADDomain | Format-List DNSRoot,NetBIOSName,DomainMode,PDCEmulator,DistinguishedName
+Get-ADForest | Format-List Name,ForestMode
+Get-ADDomainController -Filter * | Format-Table HostName,IPv4Address,Site,IsGlobalCatalog -AutoSize
+Get-WindowsFeature AD-Domain-Services,DNS | Format-Table Name,InstallState -AutoSize
+Get-ADOrganizationalUnit -Filter * | Format-Table Name,DistinguishedName -AutoSize
+w32tm /query /status
+auditpol /get /subcategory:&quot;Logon&quot;
 </code></pre>
+<ol start="2">
+<li>Read the results:
+   - <code>NetBIOSName</code> is the prefix for every <code>DOMAIN\user</code> name in this phase. Here it is <code>LAB</code>.
+   - <code>Get-ADDomainController</code> lists every DC. The service account rights in VDI-02 go on each one.
+   - <code>auditpol</code> must show <strong>Success</strong> or <strong>Success and Failure</strong> for Logon. ID Based Security builds the user to desktop mapping from the logon events in the DC Security log, read over WMI. LABDC01 already showed <strong>Success and Failure</strong>. If a DC shows <strong>No Auditing</strong>, turn it on in the Default Domain Controllers Policy under <strong>Computer Configuration &gt; Policies &gt; Windows Settings &gt; Security Settings &gt; Advanced Audit Policy Configuration &gt; Audit Policies &gt; Logon/Logoff &gt; Audit Logon</strong>.
+   - <code>w32tm</code> must show a real NTP source. LABDC01 showed <strong>Source: Local CMOS Clock</strong> (ReferenceId LOCL), so its clock was free running. Step 4 fixes that.</li>
+<li>From Prism Central, check that the DC answers on the ports the AD connection and ID Based Security use:</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-01a-dc-domain-forest-dcs.webp" alt="LABDC01: LAB.local domain, forest, one DC that is also a global catalog"><figcaption>LABDC01: LAB.local domain, forest, one DC that is also a global catalog</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-01b-dc-time-audit.webp" alt="LABDC01 before the fix: time from Local CMOS Clock, Logon auditing Success and Failure"><figcaption>LABDC01 before the fix: time from Local CMOS Clock, Logon auditing Success and Failure</figcaption></figure>
+
+<pre><code class="language-bash">ssh nutanix@198.19.235.18
+for p in 53 88 135 389 445 636 3268; do timeout 3 bash -c &quot;&lt;/dev/tcp/198.19.250.189/$p&quot; 2&gt;/dev/null &amp;&amp; echo &quot;$p open&quot; || echo &quot;$p closed&quot;; done
+</code></pre>
+<p>All seven ports must show <code>open</code>. In this lab Prism Central on the Site A management network reaches the DC on the 198.19.250.x network through the lab routing with no firewall between them. At a client, request TCP 53, 88, 135, 389, 445, 636 and 3268 from every Prism Central VM to every DC, plus the dynamic RPC range TCP 49152-65535 that WMI uses after the first connection on 135. Confirm the list against the Nutanix ports and protocols reference for pc.7.6 before it goes to a firewall team.</p>
+<figure><img loading="lazy" src="img/S13-01c-pc-port-check.webp" alt="Prism Central reaches LABDC01 on all seven ports"><figcaption>Prism Central reaches LABDC01 on all seven ports</figcaption></figure>
+
 <ol start="4">
-<li>After the restart, in PowerShell as Administrator, create the domain (the server restarts again at the end):</li>
+<li>Sync the DC clock with the same NTP source as Prism Central. Kerberos, and with it the Prism Central AD connection, fails when the clocks drift more than about 5 minutes apart. Get the Prism Central NTP server and time:</li>
 </ol>
-<pre><code class="language-powershell">Install-WindowsFeature AD-Domain-Services -IncludeManagementTools
-Install-ADDSForest -DomainName flowlab.local -DomainNetbiosName FLOWLAB -InstallDns -Force
+<pre><code class="language-bash">ssh nutanix@198.19.235.18
+ncli cluster get-ntp-servers
+date -u
 </code></pre>
-<ol start="5">
-<li>Log in as <code>FLOWLAB\Administrator</code> and point DNS and time at the lab services:</li>
-</ol>
-<pre><code class="language-powershell">Add-DnsServerForwarder -IPAddress 198.19.250.189
-w32tm /config /manualpeerlist:&quot;pool.ntp.org&quot; /syncfromflags:manual /reliable:yes /update
+<p>In this lab Prism Central uses <code>us.pool.ntp.org</code>. On LABDC01, PowerShell as Administrator:</p>
+<pre><code class="language-powershell">w32tm /config /manualpeerlist:&quot;us.pool.ntp.org&quot; /syncfromflags:manual /reliable:yes /update
 Restart-Service w32time
+w32tm /resync /rediscover
+w32tm /query /status
+(Get-Date).ToUniversalTime()
 </code></pre>
-<p>Use the NTP source that Prism Central uses if the lab cannot reach <code>pool.ntp.org</code>; AD and Prism Central must agree on time.</p>
-<h3 id="vdi-02-create-the-ad-groups-users-and-service-account">VDI-02. Create the AD groups, users and service account</h3>
-<p>On dc01, in PowerShell as <code>FLOWLAB\Administrator</code>:</p>
-<pre><code class="language-powershell">New-ADOrganizationalUnit -Name FlowLab
-$ou = &quot;OU=FlowLab,DC=flowlab,DC=local&quot;
+<p><code>w32tm /query /status</code> must now show <strong>Source: us.pool.ntp.org</strong> and Stratum 2, and the UTC time must match <code>date -u</code> on Prism Central within a few seconds.</p>
+<figure><img loading="lazy" src="img/S13-01e1-pc-ntp-servers.webp" alt="Prism Central NTP server: us.pool.ntp.org"><figcaption>Prism Central NTP server: us.pool.ntp.org</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-01e2-dc-ntp-synced.webp" alt="LABDC01 after the fix: Source us.pool.ntp.org, Stratum 2"><figcaption>LABDC01 after the fix: Source us.pool.ntp.org, Stratum 2</figcaption></figure>
+
+<ol start="5">
+<li>In Prism Central go to <strong>Infrastructure &gt; Compute &gt; Images</strong> and confirm the <strong>Windows 11</strong> ISO is Active. The Nutanix VirtIO ISO is added in VDI-03.</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-01d-images.webp" alt="Images: Windows 11 and Windows Server 2022 ISOs"><figcaption>Images: Windows 11 and Windows Server 2022 ISOs</figcaption></figure>
+
+<p>No domain controller in your lab? Build a Windows Server 2022 VM on a network that the desktops and Prism Central can reach, run <code>Install-WindowsFeature AD-Domain-Services -IncludeManagementTools</code> and then <code>Install-ADDSForest -DomainName LAB.local -DomainNetbiosName LAB -InstallDns</code>, and continue from step 1 with its IP address.</p>
+<h3 id="vdi-02-create-the-ou-groups-users-and-service-account">VDI-02. Create the OU, groups, users and service account</h3>
+<ol>
+<li>On LABDC01, PowerShell as <code>LAB\Administrator</code>. The script asks once for a password and uses it for the three accounts:</li>
+</ol>
+<pre><code class="language-powershell">New-ADOrganizationalUnit -Name FlowLab -Path &quot;DC=LAB,DC=local&quot;
+$ou = &quot;OU=FlowLab,DC=LAB,DC=local&quot;
 New-ADGroup -Name FlowLab-Finance -GroupScope Global -GroupCategory Security -Path $ou
 New-ADGroup -Name FlowLab-IT -GroupScope Global -GroupCategory Security -Path $ou
-$pw = Read-Host -AsSecureString &quot;Password for the lab users&quot;
-New-ADUser -Name fin.user1 -SamAccountName fin.user1 -UserPrincipalName fin.user1@flowlab.local -Path $ou -AccountPassword $pw -Enabled $true
-New-ADUser -Name it.user1 -SamAccountName it.user1 -UserPrincipalName it.user1@flowlab.local -Path $ou -AccountPassword $pw -Enabled $true
-New-ADUser -Name svc-flowid -SamAccountName svc-flowid -UserPrincipalName svc-flowid@flowlab.local -Path $ou -AccountPassword $pw -Enabled $true -PasswordNeverExpires $true
+$pw = Read-Host -AsSecureString &quot;Password for the lab accounts&quot;
+New-ADUser -Name fin.user1 -SamAccountName fin.user1 -UserPrincipalName fin.user1@LAB.local -Path $ou -AccountPassword $pw -Enabled $true
+New-ADUser -Name it.user1 -SamAccountName it.user1 -UserPrincipalName it.user1@LAB.local -Path $ou -AccountPassword $pw -Enabled $true
+New-ADUser -Name svc-flowid -SamAccountName svc-flowid -UserPrincipalName svc-flowid@LAB.local -Path $ou -AccountPassword $pw -Enabled $true -PasswordNeverExpires $true
 Add-ADGroupMember FlowLab-Finance fin.user1
 Add-ADGroupMember FlowLab-IT it.user1
 Add-ADGroupMember &quot;Distributed COM Users&quot; svc-flowid
 Add-ADGroupMember &quot;Event Log Readers&quot; svc-flowid
+Get-ADUser -Filter * -SearchBase $ou | Format-Table Name,UserPrincipalName,Enabled -AutoSize
+Get-ADGroupMember &quot;Event Log Readers&quot;; Get-ADGroupMember &quot;Distributed COM Users&quot;
 </code></pre>
-<p>Then give <code>svc-flowid</code> the WMI rights that ID Based Security needs (FNS guide 7.6, Configure Service Account for ID Firewall). On dc01:</p>
-<ol>
-<li>Run <code>dcomcnfg.exe</code>. Go to <strong>Component Services &gt; Computers &gt; My Computer &gt; DCOM Config</strong>, right-click <strong>Windows Management and Instrumentation &gt; Properties &gt; Security</strong>. Under <strong>Access Permissions</strong> choose <strong>Customize &gt; Edit</strong>, add <code>svc-flowid</code> and allow <strong>Local Access</strong> and <strong>Remote Access</strong>. Click <strong>OK</strong> twice.</li>
-<li>Run <code>wmimgmt.msc</code>. Right-click <strong>WMI Control (Local) &gt; Properties &gt; Security</strong>, expand <strong>Root</strong>, select <strong>CIMV2</strong> and click <strong>Security &gt; Advanced &gt; Add &gt; Select a principal</strong>, enter <code>svc-flowid</code>. Set <strong>Applies to</strong> to <strong>This namespace and subnamespaces</strong> and allow <strong>Enable Account</strong> and <strong>Remote Enable</strong>. Click <strong>OK</strong> until all dialogs close.</li>
-<li>Restart WMI in an Administrator command prompt: <code>net stop winmgmt</code> and then <code>net start winmgmt</code> (answer <strong>Y</strong> if it asks to stop dependent services).</li>
+<p>The last two commands must list fin.user1, it.user1 and svc-flowid as enabled, and svc-flowid in both built-in groups. <code>fin.user1</code> stands for a Finance desktop user and <code>it.user1</code> for an IT desktop user. <code>svc-flowid</code> is the account Prism Central uses to read the logon events.</p>
+<figure><img loading="lazy" src="img/S13-02a-ad-objects.webp" alt="FlowLab OU, groups, users and svc-flowid created and checked"><figcaption>FlowLab OU, groups, users and svc-flowid created and checked</figcaption></figure>
+
+<ol start="2">
+<li>Give <code>svc-flowid</code> DCOM rights for WMI (FNS guide 7.6, Configure Service Account for ID Firewall). Run <code>dcomcnfg.exe</code> and go to <strong>Component Services &gt; Computers &gt; My Computer &gt; DCOM Config</strong>. Right-click <strong>Windows Management and Instrumentation &gt; Properties &gt; Security</strong>. Under <strong>Access Permissions</strong> choose <strong>Customize &gt; Edit</strong>, add <code>LAB\svc-flowid</code> and allow <strong>Local Access</strong> and <strong>Remote Access</strong>. Click <strong>OK</strong> twice.</li>
+<li>Give it rights on the WMI namespace. Run <code>wmimgmt.msc</code>, right-click <strong>WMI Control (Local) &gt; Properties &gt; Security</strong>, expand <strong>Root</strong>, select <strong>CIMV2</strong> and click <strong>Security &gt; Advanced &gt; Add &gt; Select a principal</strong>. Enter <code>LAB\svc-flowid</code>, set <strong>Applies to</strong> to <strong>This namespace and subnamespaces</strong>, and allow <strong>Enable Account</strong> and <strong>Remote Enable</strong>. Click <strong>OK</strong> until all dialogs close.</li>
+<li>Restart WMI in an Administrator command prompt (answer <strong>Y</strong> if it asks to stop dependent services): <code>net stop winmgmt</code> and then <code>net start winmgmt</code>.</li>
 </ol>
-<p>At a client, repeat steps 1 to 3 on every domain controller.</p>
-<h3 id="vdi-03-build-the-two-desktops">VDI-03. Build the two desktops</h3>
+<figure><img loading="lazy" src="img/S13-02b-dcom-access.webp" alt="DCOM Access Permission: svc-flowid with Local and Remote Access"><figcaption>DCOM Access Permission: svc-flowid with Local and Remote Access</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-02c-wmi-cimv2.webp" alt="CIMV2 permission entry: svc-flowid with Enable Account and Remote Enable"><figcaption>CIMV2 permission entry: svc-flowid with Enable Account and Remote Enable</figcaption></figure>
+
+<p>LABDC01 is the only DC, so steps 2 to 4 run once. At a client, repeat steps 2 to 4 on every domain controller.</p>
+<h3 id="vdi-03-build-the-desktops">VDI-03. Build the desktops</h3>
+<p>Two Windows 11 Pro desktops on Lenovo-Cluster: <code>vdi01</code> (<code>198.19.235.52</code>) and <code>vdi02</code> (<code>198.19.235.53</code>), both on FlowLab-VLAN (198.19.235.32/27, gateway 198.19.235.33) with LABDC01 as their DNS server. This lab built each desktop from the ISO. Cloning vdi02 from vdi01 also works, but only after Sysprep: Microsoft supports cloning Windows only when the source is generalized, and a straight copy keeps the same machine SID on both desktops.</p>
 <ol>
-<li>In Prism Central create <code>vdi01</code> and <code>vdi02</code> the same way as dc01 (2 vCPU, 4 GiB, 64 GiB disk, NIC on <strong>FlowLab-VLAN</strong> with <strong>Assign Static IP</strong> <code>198.19.235.52</code> and <code>198.19.235.53</code>). Do not add any category to them, and in particular no <code>AppType</code> category.</li>
-<li>Install Windows. In each VM console, PowerShell as Administrator (use <code>.52</code> on vdi01 and <code>.53</code> on vdi02):</li>
+<li>Upload the Nutanix VirtIO ISO. Download it from the Nutanix Support Portal under <strong>Downloads &gt; AHV &gt; Nutanix VirtIO</strong> (this lab used 1.2.5). In Prism Central go to <strong>Infrastructure &gt; Compute &gt; Images &gt; Add Image</strong>, choose <strong>Image File</strong>, browse to the ISO, set the name <code>Nutanix VirtIO</code>, set <strong>Type</strong> to <strong>ISO</strong>, select <strong>Lenovo-Cluster</strong> and click <strong>Save</strong>. Wait for it to show Active.</li>
+<li>Create vdi01. Go to <strong>Infrastructure &gt; Compute &gt; VMs &gt; Create VM</strong>.
+   - <strong>Configuration:</strong> Name <code>vdi01</code>, Cluster <strong>Lenovo-Cluster</strong>, Number of VMs 1, vCPU 4, Cores per vCPU 1, Memory 16 GiB. The lab started with 2 vCPU and 4 GiB and Windows 11 was too slow to work with.
+   - <strong>Resources &gt; Disks:</strong> <strong>Attach Disk</strong> Type Disk, Operation <strong>Allocate on Storage Container</strong>, the default container, 64 GiB, Bus <strong>SCSI</strong>. <strong>Attach Disk</strong> Type <strong>CD-ROM</strong>, <strong>Clone from Image</strong>, <strong>Windows 11</strong>, Bus <strong>SATA</strong>. <strong>Attach Disk</strong> Type <strong>CD-ROM</strong>, <strong>Clone from Image</strong>, <strong>Nutanix VirtIO</strong>, Bus <strong>SATA</strong>.
+   - <strong>Resources &gt; Networks:</strong> <strong>Attach to Subnet</strong>, <strong>FlowLab-VLAN</strong> (VLAN 962), <strong>Assign Static IP</strong> <code>198.19.235.52</code>.
+   - <strong>Resources &gt; Boot Configuration:</strong> <strong>UEFI BIOS Mode</strong>, Boot Priority <strong>Default Boot Order (CD-ROM, Disk, Network)</strong>. Expand <strong>Shield VM Security Settings</strong> and tick <strong>Secure Boot</strong> and <strong>Attach vTPM</strong>. Windows 11 needs both. Leave <strong>Windows Defender Credential Guard</strong> clear.
+   - <strong>Management:</strong> no categories. The desktops must not carry <code>AppType</code> or any other category, because this phase identifies them by the AD user who logs in. Timezone America/New_York.
+   - Check the <strong>Review</strong> page: Secure Boot Enabled, vTPM Enabled, Categories None. Click <strong>Create VM</strong>.</li>
+<li>Install Windows 11. Power on vdi01, open <strong>Launch Console</strong> and press a key to boot from the CD. Choose <strong>Windows 11 Pro</strong> (Home cannot join a domain). At <strong>Where do you want to install Windows?</strong> no disk is listed: click <strong>Load driver &gt; Browse</strong>, open the VirtIO CD and select <strong>Windows Server 2022\x64</strong> (VirtIO 1.2.5 has no separate Windows 11 folder; the Server 2022 drivers are the ones Windows setup accepts here). Select all four drivers in the list (<strong>Nutanix VirtIO Balloon Driver</strong>, <strong>Nutanix VirtIO Ethernet Adapter</strong>, <strong>Nutanix VirtIO SCSI pass-through controller</strong> and <strong>QEMU FwCfg Device</strong>) and click <strong>Next</strong>. Select the 64 GiB disk and continue. When setup asks for a network, press <strong>Shift+F10</strong> and run <code>start ms-cxh:localonly</code> to create a local administrator (this lab used <code>vdiuser</code>). On builds where that command is gone, run <code>OOBE\BYPASSNRO</code> and choose <strong>I don't have internet</strong> after the restart.</li>
+<li>Install all the VirtIO drivers. On the desktop open the VirtIO CD and run <strong>Nutanix-VirtIO-1.2.5-64bit.msi</strong> (the version matches the ISO). It installs the network, SCSI, balloon and serial drivers together. Open <strong>Device Manager</strong> and confirm there are no unknown devices.</li>
+<li>Build vdi02 the same way: repeat steps 2 to 4 with the name <code>vdi02</code> and <strong>Assign Static IP</strong> <code>198.19.235.53</code>. To clone vdi02 from vdi01 instead, generalize vdi01 first. PowerShell as Administrator on vdi01:</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-03a-images-virtio.webp" alt="Images list with the Nutanix VirtIO ISO"><figcaption>Images list with the Nutanix VirtIO ISO</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-03b-shield-vm.webp" alt="Boot Configuration: UEFI, Secure Boot and Attach vTPM"><figcaption>Boot Configuration: UEFI, Secure Boot and Attach vTPM</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-03c-review.webp" alt="Review: Secure Boot and vTPM Enabled, Categories None"><figcaption>Review: Secure Boot and vTPM Enabled, Categories None</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-03c2-virtio-drivers.webp" alt="Windows setup: the four VirtIO drivers from Windows Server 2022 x64"><figcaption>Windows setup: the four VirtIO drivers from Windows Server 2022 x64</figcaption></figure>
+
+<pre><code class="language-powershell">C:\Windows\System32\Sysprep\sysprep.exe /generalize /oobe /shutdown
+</code></pre>
+<p>The VM shuts down when Sysprep finishes. If Sysprep stops with an error, read <code>C:\Windows\System32\Sysprep\Panther\setupact.log</code>; on Windows 11 the usual cause is a Store app that was updated for one user only, removed with <code>Remove-AppxPackage</code>.</p>
+<ol start="6">
+<li>Clone only after Sysprep. In <strong>Infrastructure &gt; Compute &gt; VMs</strong> select the powered off vdi01 and choose <strong>Actions &gt; Clone</strong>. Name <code>vdi02</code>, Number of Clones 1, set the NIC to <strong>Assign Static IP</strong> <code>198.19.235.53</code> and click <strong>Clone</strong>. Power on both desktops; each runs the Windows setup screens again, where you create the local administrator. To confirm the two SIDs differ, run <code>(Get-LocalUser | Select-Object -First 1).SID.Value</code> on each desktop: the part before the last dash must not match.</li>
+<li>Set the network and join the domain. PowerShell as Administrator on vdi01 (on vdi02 use <code>198.19.235.53</code> and <code>vdi02</code>):</li>
 </ol>
 <pre><code class="language-powershell">$if = (Get-NetAdapter | Where-Object Status -eq Up).Name
 New-NetIPAddress -InterfaceAlias $if -IPAddress 198.19.235.52 -PrefixLength 27 -DefaultGateway 198.19.235.33
-Set-DnsClientServerAddress -InterfaceAlias $if -ServerAddresses 198.19.235.51
-Set-ItemProperty &quot;HKLM:\System\CurrentControlSet\Control\Terminal Server&quot; fDenyTSConnections 0
+Set-DnsClientServerAddress -InterfaceAlias $if -ServerAddresses 198.19.250.189
+Resolve-DnsName LAB.local
+Test-NetConnection 198.19.250.189 -Port 389
+Add-Computer -DomainName LAB.local -NewName vdi01 -Credential LAB\Administrator -Restart
+</code></pre>
+<p><code>Resolve-DnsName</code> must return <code>198.19.250.189</code> and <code>Test-NetConnection</code> must show <strong>TcpTestSucceeded : True</strong> with <strong>SourceAddress</strong> <code>198.19.235.52</code>. Enter the <code>LAB\Administrator</code> password when asked; the desktop joins the domain and restarts.</p>
+<figure><img loading="lazy" src="img/S13-03d-resolve-dns.webp" alt="vdi01 resolves LAB.local to LABDC01"><figcaption>vdi01 resolves LAB.local to LABDC01</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-03e-test-ldap.webp" alt="vdi01 reaches LABDC01 on TCP 389 from 198.19.235.52"><figcaption>vdi01 reaches LABDC01 on TCP 389 from 198.19.235.52</figcaption></figure>
+
+<ol start="8">
+<li>On LABDC01 confirm both computer accounts: <code>Get-ADComputer -Filter "Name -like 'vdi*'" | Format-Table Name,DNSHostName,Enabled -AutoSize</code> must list VDI01 and VDI02 as enabled.</li>
+<li>Allow the two lab groups to use Remote Desktop. Log in to each desktop as <code>LAB\Administrator</code>, PowerShell as Administrator:</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-03f-ad-computers.webp" alt="Both desktops joined to LAB.local"><figcaption>Both desktops joined to LAB.local</figcaption></figure>
+
+<pre><code class="language-powershell">Set-ItemProperty &quot;HKLM:\System\CurrentControlSet\Control\Terminal Server&quot; -Name fDenyTSConnections -Value 0
 Enable-NetFirewallRule -DisplayGroup &quot;Remote Desktop&quot;
-Add-Computer -DomainName flowlab.local -NewName vdi01 -Credential FLOWLAB\Administrator -Restart
+Add-LocalGroupMember -Group &quot;Remote Desktop Users&quot; -Member &quot;LAB\FlowLab-Finance&quot;,&quot;LAB\FlowLab-IT&quot;
+Get-LocalGroupMember &quot;Remote Desktop Users&quot;
 </code></pre>
-<ol start="3">
-<li>After the restart, log in as <code>FLOWLAB\Administrator</code> on each desktop and let the two lab groups use Remote Desktop:</li>
+<p>The last command must list <code>LAB\FlowLab-Finance</code> and <code>LAB\FlowLab-IT</code>.</p>
+<figure><img loading="lazy" src="img/S13-03g-rdp-group-vdi01.webp" alt="vdi01: FlowLab groups in Remote Desktop Users"><figcaption>vdi01: FlowLab groups in Remote Desktop Users</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-03h-rdp-group-vdi02.webp" alt="vdi02: FlowLab groups in Remote Desktop Users"><figcaption>vdi02: FlowLab groups in Remote Desktop Users</figcaption></figure>
+
+<p>This lab also turned Remote Desktop on in <strong>Settings &gt; System &gt; Remote Desktop</strong> and turned the Windows Firewall off on both desktops to rule it out while testing. The firewall rule above is all Remote Desktop needs, so at a client keep the Windows Firewall on.</p>
+<ol start="10">
+<li>Turn off cached logons on the desktops, so that every logon is checked by the DC and recorded in its Security log. The GPO is linked to a Desktops OU, not the whole domain, so LABDC01 and any other machine in LAB.local keep their settings. On LABDC01, PowerShell as <code>LAB\Administrator</code>:</li>
 </ol>
-<pre><code class="language-powershell">Add-LocalGroupMember -Group &quot;Remote Desktop Users&quot; -Member &quot;FLOWLAB\FlowLab-Finance&quot;,&quot;FLOWLAB\FlowLab-IT&quot;
+<pre><code class="language-powershell">New-ADOrganizationalUnit -Name Desktops -Path &quot;OU=FlowLab,DC=LAB,DC=local&quot;
+$dou = &quot;OU=Desktops,OU=FlowLab,DC=LAB,DC=local&quot;
+Get-ADComputer vdi01 | Move-ADObject -TargetPath $dou
+Get-ADComputer vdi02 | Move-ADObject -TargetPath $dou
+New-GPO -Name &quot;FlowLab VDI&quot; | New-GPLink -Target $dou
+Set-GPRegistryValue -Name &quot;FlowLab VDI&quot; -Key &quot;HKLM\Software\Microsoft\Windows NT\CurrentVersion\Winlogon&quot; -ValueName CachedLogonsCount -Type String -Value &quot;0&quot;
 </code></pre>
-<ol start="4">
-<li>Disable cached logons on both desktops. On dc01 open <strong>Group Policy Management</strong>, create a GPO named <code>FlowLab VDI</code>, link it to the domain, and set <strong>Computer Configuration &gt; Policies &gt; Windows Settings &gt; Security Settings &gt; Local Policies &gt; Security Options &gt; Interactive logon: Number of previous logons to cache (in case domain controller is not available)</strong> to <code>0</code>. On each desktop run <code>gpupdate /force</code>.</li>
-</ol>
+<p>This is the same setting as <strong>Computer Configuration &gt; Policies &gt; Windows Settings &gt; Security Settings &gt; Local Policies &gt; Security Options &gt; Interactive logon: Number of previous logons to cache (in case domain controller is not available)</strong> = <code>0</code> in Group Policy Management. On each desktop run <code>gpupdate /force</code>, then <code>reg query "HKLM\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v CachedLogonsCount</code>, which must return <code>0</code>.</p>
+<figure><img loading="lazy" src="img/S13-03i1-gpo.webp" alt="Desktops OU and the FlowLab VDI GPO linked to it"><figcaption>Desktops OU and the FlowLab VDI GPO linked to it</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-03i2-cached-logons.webp" alt="CachedLogonsCount is 0 on the desktop"><figcaption>CachedLogonsCount is 0 on the desktop</figcaption></figure>
+
 <h3 id="vdi-04-connect-prism-central-to-active-directory">VDI-04. Connect Prism Central to Active Directory</h3>
-<p>Prism Central (198.19.235.18) and dc01 are on the same subnet in this lab, so no firewall sits between them. At a client, open these ports from Prism Central to every domain controller: TCP 135 and TCP 49152-65535 for WMI, TCP 389 and TCP 3268 for LDAP. Verify this list against the Nutanix ports reference for pc.7.6 before handing it to a firewall team.</p>
+<p>ID Based Security has its own AD settings, separate from the identity provider used to log in to Prism Central. In this lab Lenovo_PC already had an identity provider named <strong>LAB</strong> in <strong>IAM &gt; IdP Configuration</strong> (domain lab.local, <code>ldap://198.19.250.189:389</code>), so the wizard reuses it and only adds the service account and the domain controllers. The ports were checked in VDI-01 step 3.</p>
+<figure><img loading="lazy" src="img/S13-04-idp-config.webp" alt="IAM &gt; IdP Configuration: the existing LAB identity provider"><figcaption>IAM &gt; IdP Configuration: the existing LAB identity provider</figcaption></figure>
+
 <ol>
-<li>In Prism Central, open the application switcher and go to <strong>Infrastructure</strong>. Scroll to the bottom of the left pane and click <strong>Prism Central Settings</strong>. Under <strong>Flow</strong>, click <strong>ID Based Security</strong>.</li>
-<li>Choose <strong>Add New Domain</strong> and fill in:
-   - Name: <code>flowlab</code>
-   - Domain: <code>flowlab.local</code>
-   - Directory URL: <code>ldap://198.19.235.51:389</code>
-   - Service Account Username: <code>svc-flowid@flowlab.local</code>, and its password</li>
-<li>Click <strong>Save</strong>. Add dc01 as a domain controller if the page asks for the controllers (<strong>+ Domain Controller</strong>, <code>198.19.235.51</code>, then the check mark).</li>
-<li>Under <strong>Manage the VM Inclusion Criteria</strong> click <strong>Add Inclusion Criteria</strong>: VM name contains <code>vdi</code>. Select <strong>Add these VMs to a default policy (assign category ADGroup:Default)</strong>. This keeps every other VM in the lab out of AD categorization.</li>
-<li>Under <strong>Referenced AD Groups</strong> click <strong>+ Add User Group</strong> and add <code>FlowLab-Finance</code> and <code>FlowLab-IT</code>. Keep the generated category values (they become <code>ADGroup:FlowLab-Finance</code> and <code>ADGroup:FlowLab-IT</code>; write down the exact values shown).</li>
-<li>Check the result in <strong>Admin Center &gt; Categories</strong>: the key <code>ADGroup</code> lists the two imported groups and <code>Default</code>.</li>
+<li>In Prism Central (198.19.235.18) open the application switcher and choose <strong>Infrastructure</strong>. Type <code>ID Based Security</code> in the search bar at the top and open the result. The page sits in the Infrastructure <strong>Settings</strong> list under <strong>Flow</strong>. With no domain configured it shows <strong>No Active Directory Domains added</strong> and two buttons, <strong>Add New Domain</strong> and <strong>Use Existing AD</strong>.</li>
+<li>Click <strong>Use Existing AD</strong>. In the <strong>Domain Configuration</strong> wizard, step <strong>Use Existing Active Directory</strong>, select <strong>AD Server</strong> <code>LAB</code>. <strong>Domain</strong> (<code>lab.local</code>) and <strong>Directory URL</strong> (<code>ldap://198.19.250.189:389</code>) fill in from the identity provider and cannot be edited here. Under <strong>Service Account</strong> enter <strong>Service Account Username</strong> <code>svc-flowid@lab.local</code> and its password from VDI-02, then click <strong>Next</strong>. The wizard warns that LDAP over port 389 is not encrypted and recommends 636. The lab keeps 389; at a client, point the identity provider at <code>ldaps://&lt;dc&gt;:636</code>, which needs a certificate on every DC. If there is no identity provider yet, use <strong>Add New Domain</strong> and enter the same values plus the directory URL.</li>
+<li>On <strong>Add Domain Controllers</strong> click <strong>Manually add Domain Controllers</strong>, then <strong>+ Domain Controller</strong>, enter <code>198.19.250.189</code> and confirm. The wizard asks for every DC in the domain, because it reads logon events from each one; a DC left out means its logons are never seen. Click <strong>Save</strong>. The page now shows <strong>AD Domain</strong>: Configured Domain <code>LAB</code>, Domain Controllers <code>1</code>.</li>
+<li>Under <strong>VDI VM Filter</strong> choose <strong>Include VMs by name</strong> and set <strong>VM Name Contains</strong> to <code>vdi</code>. Tick <strong>Add these VMs to a default policy (assign category ADGroup:Default)</strong> and leave <strong>Keep the default category upon user logon</strong> clear, so a desktop moves from the default category to the user's group at logon instead of holding both. Click <strong>Save Changes</strong>. Do not use <strong>Include all VMs</strong>: with it, any VM that has no <code>AppType</code> category is tagged with an <code>ADGroup</code> value as soon as a logon is seen on it, and in this lab that would include LABDC01.</li>
+<li>Under <strong>Referenced AD Groups</strong> click <strong>Manage AD Groups</strong>, search for <code>FlowLab</code>, add <strong>FlowLab-Finance</strong> and <strong>FlowLab-IT</strong> and save. The list shows each group with <strong>AD Path</strong> <code>LAB.local/FlowLab/</code> and <strong>Category Value</strong> <code>FlowLab-Finance</code> and <code>FlowLab-IT</code>.</li>
+<li>Check the categories in <strong>Admin Center &gt; Categories</strong>, filtered on the key <code>ADGroup</code>. There are three values: <code>FlowLab-Finance</code>, <code>FlowLab-IT</code>, and the system value <code>$Default</code>, which is shared with all projects and carries the desktops the filter matched. The default value is written <code>ADGroup:$Default</code>, with a dollar sign, wherever a policy refers to it.</li>
 </ol>
-<p>Screenshot the ID Based Security page after step 5 (VDI-04a) and the ADGroup values (VDI-04b).</p>
+<figure><img loading="lazy" src="img/S13-04a-id-based-security.webp" alt="ID Based Security with no domain configured"><figcaption>ID Based Security with no domain configured</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04b-use-existing-ad.webp" alt="Use Existing AD: AD Server LAB, domain and URL filled in"><figcaption>Use Existing AD: AD Server LAB, domain and URL filled in</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04c1-add-dc.webp" alt="Add Domain Controllers step"><figcaption>Add Domain Controllers step</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04c2-dc-added.webp" alt="LABDC01 added as the domain controller to monitor"><figcaption>LABDC01 added as the domain controller to monitor</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04d-domain-configured.webp" alt="AD Domain LAB configured with one domain controller"><figcaption>AD Domain LAB configured with one domain controller</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04e-vdi-filter.webp" alt="VDI VM Filter: VM name contains vdi, default policy ticked"><figcaption>VDI VM Filter: VM name contains vdi, default policy ticked</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04f-ad-groups.webp" alt="Referenced AD Groups: FlowLab-IT and FlowLab-Finance"><figcaption>Referenced AD Groups: FlowLab-IT and FlowLab-Finance</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04g-adgroup-categories.webp" alt="ADGroup values: FlowLab-Finance, FlowLab-IT and the system value Default"><figcaption>ADGroup values: FlowLab-Finance, FlowLab-IT and the system value Default</figcaption></figure>
+
+<p><strong>Watch out for admin logons.</strong> Any domain logon on a filtered desktop counts, including <code>LAB\Administrator</code> doing setup work. In this lab the setup logons from VDI-03 removed <code>ADGroup:$Default</code> from both desktops, and because Administrator is in neither referenced group, no other value replaced it: vdi01 and vdi02 showed <strong>No categories</strong>. A desktop with no <code>ADGroup</code> value is outside the VDI policy. <code>ADGroup:$Default</code> cannot be added by hand: <strong>Manage Categories</strong> returns <code>No results for 'ADGroup:$Default'</code> because it is a system value. To put it back, open <strong>ID Based Security</strong>, switch <strong>VDI VM Filter</strong> to <strong>Include all VMs</strong>, click <strong>Save Changes</strong>, switch back to <strong>Include VMs by name</strong> with <code>vdi</code>, and click <strong>Save Changes</strong> again. Re-saving the filter gives <code>ADGroup:$Default</code> only to matching desktops that have no <code>ADGroup</code> value; it does not take a group away from a desktop (VDI-08 step 9). From then on, do admin work on the desktops with the local account (<code>.\vdiuser</code>) through <strong>Launch Console</strong>, which never reaches the DC, and test only with the domain users from VDI-02.</p>
+<figure><img loading="lazy" src="img/S13-04h-vdi01-no-categories.webp" alt="vdi01 with no categories after setup logons as Administrator"><figcaption>vdi01 with no categories after setup logons as Administrator</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04i-default-not-found.webp" alt="ADGroup Default cannot be added by hand"><figcaption>ADGroup Default cannot be added by hand</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-04j-default-restored.webp" alt="Both desktops back in ADGroup Default after re-saving the filter"><figcaption>Both desktops back in ADGroup Default after re-saving the filter</figcaption></figure>
+
+<p>To see which VMs carry a value, use <strong>Infrastructure &gt; Compute &gt; VMs</strong>, click <strong>Modify Filters &gt; Categories</strong> and pick the value, or open <strong>Admin Center &gt; Categories</strong>, click the <code>ADGroup</code> key and read the <strong>Entities</strong> column. Do not trust the <strong>Associated Entities</strong> count in the Categories list for <code>$Default</code>: it showed <strong>-</strong> while both desktops carried the value.</p>
+<p>LABDC01 itself runs on Lenovo-Cluster (AHV, VLAN with 198.19.250.x), so Lenovo_PC manages it and VDI-05 can give it a category.</p>
 <h3 id="vdi-05-prepare-the-categories-and-the-ad-service-group">VDI-05. Prepare the categories and the AD service group</h3>
+<p>The VDI policy needs two things that do not exist yet: a category that names the domain controller as a destination, and a service group with the ports a domain member uses. LABDC01 runs on Lenovo-Cluster (on a VLAN Basic subnet with 198.19.250.x), so Lenovo_PC manages it and can tag it. Tagging it does not secure it: no policy has <code>LabRole:DomainController</code> as a secured entity, and a VM on a VLAN Basic subnet cannot be secured by a Next-Gen policy anyway. The tag only lets the VDI policy point at the DC.</p>
 <ol>
-<li>Go to <strong>Admin Center &gt; Categories</strong>, open the key <code>LabRole</code> (<strong>Update</strong>) and add the value <code>DomainController</code>. Then go to <strong>Infrastructure &gt; Compute &gt; VMs</strong>, select dc01, open the <strong>...</strong> (more) menu &gt; <strong>Other Actions &gt; Manage Categories</strong>, add <code>LabRole:DomainController</code> and click <strong>Save</strong>.</li>
-<li>Go to <strong>Infrastructure &gt; Network &amp; Security &gt; Security Policies &gt; Service Groups &gt; Create Service Group</strong>. Name <code>AD-Services</code>, then add:
-   - TCP: <code>53, 88, 135, 389, 445, 464, 636, 3268, 3269, 49152-65535</code>
-   - UDP: <code>53, 88, 123, 389, 464</code></li>
+<li>Go to <strong>Admin Center &gt; Categories</strong>, filter <strong>Key: LabRole</strong>, tick one <code>LabRole</code> row and click <strong>Update</strong>. Add the value <code>DomainController</code> and click <strong>Save</strong>.</li>
+<li>Go to <strong>Infrastructure &gt; Compute &gt; VMs</strong>, tick <strong>LABDC01</strong>, click <strong>... &gt; Manage Categories</strong>, type <code>LabRole:DomainController</code>, select it and click <strong>Save</strong>. The <strong>Possible Associated Policies</strong> box reads "The categories you have selected are not associated with any policies".</li>
+<li>Go to <strong>Infrastructure &gt; Network &amp; Security &gt; Security Policies</strong>, open the <strong>Service Groups</strong> tab and click <strong>Create Service Group</strong>. Name <code>AD-Services</code>, then add one TCP row with <code>53, 88, 135, 389, 445, 464, 636, 3268, 3269, 49152-65535</code> and one UDP row with <code>53, 88, 123, 389, 464</code>. Click <strong>Save</strong>. The list shows <strong>TCP 53 TCP 88 and 13 more</strong> and <strong>Policies None</strong>.</li>
 </ol>
-<p>Click <strong>Save</strong>. These are the ports a domain member uses to log on, apply Group Policy and sync time.</p>
-<h3 id="vdi-06-create-the-vdi-policy">VDI-06. Create the VDI policy</h3>
-<ol>
-<li>Go to <strong>Infrastructure &gt; Network &amp; Security &gt; Security Policies &gt; List &gt; Create Security Policy</strong>.</li>
-<li>On <strong>Define Policy</strong>: name <code>FlowLab-VDI</code>, project <code>_internal</code> (fixed), policy type <strong>Application: Secure Entities</strong> and tick <strong>Secure VDI Groups only</strong>. Under <strong>View Advanced Option</strong> keep IPv4 and set <strong>Policy Hitlogs</strong> to <strong>Enabled</strong>. Click <strong>Next</strong>.</li>
-<li>On <strong>Secure Application</strong>, set <strong>Scope</strong> to <strong>VLANs only</strong> and click <strong>Apply</strong>.</li>
-<li>In the Secured Entities column click <strong>Add AD Group</strong>, entity type <strong>VM</strong>, and add three secured entities, one at a time: <code>ADGroup:FlowLab-Finance</code>, <code>ADGroup:FlowLab-IT</code> and <code>ADGroup:Default</code>.</li>
-<li>In the Inbounds column click <strong>Add Source &gt; Address Group &gt; Admin-Workstations</strong> and connect it to all three secured entities with <strong>Allow Specific Traffic</strong>, TCP <code>3389</code>, description <code>Admin RDP</code>.</li>
-<li>In the Outbounds column click <strong>Add Destination &gt; Category</strong> and select <code>LabRole:DomainController</code>. Connect all three secured entities to it with <strong>Allow Specific Traffic</strong>, service <code>AD-Services</code>, description <code>AD services</code>.</li>
-<li>Add the destination <code>AppType:Employee_Payroll</code> + <code>FlowLabTier:web</code> (select both values as chips). Connect <code>ADGroup:FlowLab-Finance</code> and <code>ADGroup:FlowLab-IT</code> to it with TCP <code>80</code>, description <code>Payroll web</code>.</li>
-<li>Add the destination <code>LabRole:Jumpbox</code>. Connect only <code>ADGroup:FlowLab-IT</code> to it with TCP <code>22</code>, description <code>IT SSH</code>.</li>
-<li>Delete the default <strong>Allow All</strong> outbound rule of each secured entity (<strong>⋮ &gt; Delete</strong> on each Allow All row), so the outbound side is limited to the rules above.</li>
-<li>Click <strong>Next</strong>, choose <strong>Apply (Monitor)</strong> and click <strong>Confirm</strong>. Screenshot the List view of the policy (VDI-06).</li>
-</ol>
-<h3 id="vdi-07-let-the-ad-groups-reach-the-web-tier">VDI-07. Let the AD groups reach the web tier</h3>
-<p>The web tier is secured by FlowLab-App, which only accepts TCP 80 from <code>LabRole:Client</code>. The desktops need an inbound rule there too.</p>
-<ol>
-<li>Go to <strong>Security Policies &gt; List</strong>, click <strong>FlowLab-App</strong>, then <strong>Update &gt; Next</strong>.</li>
-<li>In the Inbounds column click <strong>Add Source &gt; Category</strong> (entity <strong>VM</strong>), select <code>ADGroup:FlowLab-Finance</code>. Connect it to the Web secured entity (<code>AppType:Employee_Payroll</code>, <code>FlowLabTier:web</code>) with TCP <code>80</code>, description <code>Finance VDI web</code>.</li>
-<li>Add a second source <code>ADGroup:FlowLab-IT</code>, connect it to the Web entity with TCP <code>80</code>, description <code>IT VDI web</code>.</li>
-<li>Click <strong>Next</strong>, keep <strong>Apply (Enforce)</strong> and click <strong>Confirm</strong>.</li>
-</ol>
-<p>If the editor does not offer <code>ADGroup</code> values as a source in an Application policy, screenshot it: that answers whether AD groups can be used outside VDI policies on this build.</p>
-<h3 id="vdi-08-test">VDI-08. Test</h3>
-<ol>
-<li><strong>Before any domain logon.</strong> Open the console of vdi01 from Prism Central (<strong>VMs &gt; vdi01 &gt; Launch Console</strong>) and log in with the <strong>local</strong> Administrator account (<code>.\Administrator</code>), which creates no domain logon event. In PowerShell:</li>
-</ol>
-<pre><code class="language-powershell">Test-NetConnection 198.19.235.51 -Port 389
-Test-NetConnection 198.19.235.41 -Port 80
-Test-NetConnection 198.19.235.46 -Port 22
-</code></pre>
-<p>Check vdi01's categories in <strong>VMs &gt; vdi01 &gt; Categories</strong>: <code>ADGroup:Default</code>.</p>
-<ol start="2">
-<li><strong>Finance user.</strong> From the admin workstation open Remote Desktop to <code>198.19.235.52</code> and log in as <code>FLOWLAB\fin.user1</code>. Wait one minute, refresh <strong>VMs &gt; vdi01 &gt; Categories</strong> and confirm <code>ADGroup:FlowLab-Finance</code>. Run the same three <code>Test-NetConnection</code> commands in that session.</li>
-<li><strong>IT user.</strong> Remote Desktop to <code>198.19.235.53</code>, log in as <code>FLOWLAB\it.user1</code>, confirm <code>ADGroup:FlowLab-IT</code> on vdi02, and run the same three commands.</li>
-<li><strong>Hit logs.</strong> Log in to syslog01 (<code>ssh flowadmin@198.19.235.50</code>) and run:</li>
-</ol>
-<pre><code class="language-bash">sudo grep -h &quot;FlowLab-VDI&quot; /var/log/remote/*.log | tail -20
-sudo grep -h &quot;FlowLab-App&quot; /var/log/remote/*.log | grep -E &quot;SRC=198.19.235.5[23]&quot; | tail -10
-</code></pre>
-<ol start="5">
-<li>When the Monitor results match the target table, open <strong>FlowLab-VDI</strong>, click <strong>Apply &gt; Apply (Enforce)</strong>, type <code>ENFORCE</code>, and run steps 1 to 3 again.</li>
-</ol>
-<p>Expected results:</p>
+<figure><img loading="lazy" src="img/S13-05-labdc01-vm.webp" alt="LABDC01 runs on Lenovo-Cluster and is managed by Lenovo_PC"><figcaption>LABDC01 runs on Lenovo-Cluster and is managed by Lenovo_PC</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-05a-labdc01-category.webp" alt="LabRole:DomainController applied to LABDC01"><figcaption>LabRole:DomainController applied to LABDC01</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-05b-ad-services.webp" alt="AD-Services service group saved"><figcaption>AD-Services service group saved</figcaption></figure>
+
 <div class="tw"><table class="grid">
 <thead>
 <tr>
-<th>Test</th>
-<th>Default (local login)</th>
-<th>fin.user1 on vdi01</th>
-<th>it.user1 on vdi02</th>
+<th>Port</th>
+<th>Used for</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>dc01 TCP 389</td>
+<td>TCP/UDP 53</td>
+<td>DNS (LABDC01 is the desktops' DNS server)</td>
+</tr>
+<tr>
+<td>TCP/UDP 88, TCP/UDP 464</td>
+<td>Kerberos logon and password change</td>
+</tr>
+<tr>
+<td>TCP 135, TCP 49152-65535</td>
+<td>RPC endpoint mapper and the dynamic RPC range</td>
+</tr>
+<tr>
+<td>TCP/UDP 389, TCP 636</td>
+<td>LDAP and LDAPS</td>
+</tr>
+<tr>
+<td>TCP 445</td>
+<td>SMB: Group Policy and SYSVOL</td>
+</tr>
+<tr>
+<td>TCP 3268, 3269</td>
+<td>Global catalog</td>
+</tr>
+<tr>
+<td>UDP 123</td>
+<td>Time sync with the DC</td>
+</tr>
+</tbody>
+</table></div>
+<p>The dynamic RPC range is wide. At a client with many DCs, the AD team may already restrict RPC to a fixed range; use that range here instead.</p>
+<h3 id="vdi-06-create-the-vdi-policy">VDI-06. Create the VDI policy</h3>
+<p><strong>How a VDI policy works.</strong> A VDI policy is an Application policy with <strong>Secure VDI Groups only</strong> ticked. Its secured entities are <code>ADGroup</code> values, not VM categories you assign. ID Based Security moves each desktop between those values as users log on: no domain user yet means <code>ADGroup:Default</code>; a logon by fin.user1 (FlowLab-Finance) moves the desktop to <code>ADGroup:FlowLab-Finance</code>, and the policy applies the Finance rules to it. The same desktop gets different rules depending on who is logged on. Three rules of thumb follow from that:</p>
+<ul>
+<li><strong>The Default entity needs the rules that make the first logon possible.</strong> A desktop with nobody logged on must still accept RDP and reach the DC, otherwise no user can ever log on and move it to a group.</li>
+<li><strong>The group entities carry the access that depends on the user.</strong> Here, only Finance and IT reach the payroll web tier, and only IT reaches the jumpbox.</li>
+<li><strong>Delete Allow All outbound.</strong> The editor adds an Allow All outbound row to every secured entity. While it stays, every flow matches it and the group rules mean nothing.</li>
+</ul>
+<p>Target rule set:</p>
+<div class="tw"><table class="grid">
+<thead>
+<tr>
+<th>Secured entity</th>
+<th>Inbound</th>
+<th>Outbound</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ADGroup:Default</code></td>
+<td>Admin-Workstations, TCP 3389</td>
+<td>LABDC01, AD-Services</td>
+</tr>
+<tr>
+<td><code>ADGroup:FlowLab-Finance</code></td>
+<td>Admin-Workstations, TCP 3389</td>
+<td>LABDC01, AD-Services; payroll web, TCP 80</td>
+</tr>
+<tr>
+<td><code>ADGroup:FlowLab-IT</code></td>
+<td>Admin-Workstations, TCP 3389</td>
+<td>LABDC01, AD-Services; payroll web, TCP 80; jump01, TCP 22</td>
+</tr>
+</tbody>
+</table></div>
+<p>Admin-Workstations (198.18.0.0/24) stands for the network users connect from. At a client, this source is the VDI broker or gateway, or the user subnets, depending on how sessions reach the desktops.</p>
+<p><strong>Step 1. Open the editor.</strong> Log in to Lenovo_PC (<code>https://198.19.235.18:9440</code>) as <code>admin</code>, go to <strong>Infrastructure &gt; Network &amp; Security &gt; Security Policies &gt; List</strong> and click <strong>Create Security Policy</strong>.</p>
+<p><strong>Step 2. Define Policy</strong>:</p>
+<ol>
+<li><strong>Policy Name</strong> <code>FlowLab-VDI</code>, <strong>Description</strong> <code>VDI desktops by AD group</code>. <strong>Project</strong> stays <code>_internal</code>.</li>
+<li><strong>Policy Type</strong>: select <strong>Application : Secure Entities</strong>, then tick <strong>Secure VDI Groups only</strong>. The note under it reads "AD Groups have to be referenced from User Groups at an AD Server to create VDI Policies", which is what VDI-04 did.</li>
+<li>Under <strong>Advanced Configuration &gt; Configure IP Address Support</strong> leave <strong>IPv4</strong> on and <strong>IPv6</strong> off. Under <strong>Policy Hitlogs</strong> select <strong>Enabled</strong>. Click <strong>Next</strong>.</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-06a1-define-policy.webp" alt="Define Policy: FlowLab-VDI"><figcaption>Define Policy: FlowLab-VDI</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-06a2-vdi-groups-only.webp" alt="Application: Secure Entities with Secure VDI Groups only, IPv4, hit logs enabled"><figcaption>Application: Secure Entities with Secure VDI Groups only, IPv4, hit logs enabled</figcaption></figure>
+
+<p><strong>Step 3. Scope.</strong> On <strong>Secure Application</strong>, set the <strong>Scope</strong> box at the top left to <strong>VLANs only</strong> and click <strong>Apply</strong>. VDI policies cannot use the VPC scopes.</p>
+<p><strong>Step 4. Secured entities.</strong> In the middle column, click <strong>Add AD Group</strong> (the button replaces Add Secured Entity when VDI is ticked). Entity <strong>VM</strong>, then in <strong>Category</strong> type the group and click it so it shows as a chip, and click <strong>Apply</strong>. Do it three times:</p>
+<ol>
+<li><code>ADGroup:Default</code>. The editor shows the system value without the dollar sign: type <code>Default</code>. Searching for <code>ADGroup:$Default</code> returns "Nothing found". The card shows <strong>VM 2</strong> (vdi01 and vdi02).</li>
+<li><code>ADGroup:FlowLab-Finance</code>. The card shows <strong>VM 0</strong> until a Finance user logs on.</li>
+<li><code>ADGroup:FlowLab-IT</code>. The card shows <strong>VM 0</strong> until an IT user logs on.</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-06a3-default-search.webp" alt="Searching with the dollar sign finds nothing; type Default"><figcaption>Searching with the dollar sign finds nothing; type Default</figcaption></figure>
+
+<p><strong>Step 5. Inbound source and rules.</strong> In the left column click <strong>Add Source</strong>: Entity <strong>Address Group</strong>, pick <code>Admin-Workstations</code>, <strong>Apply</strong>. Inbound rules are drawn from the source: click the <strong>Admin-Workstations</strong> card, then the <strong>+</strong> on a secured entity card. In <strong>Create Inbound Rule</strong> set <strong>Traffic Filtering</strong> to <strong>Allow Specific Traffic</strong>, <strong>Description</strong> <code>Admin RDP</code>, under <strong>Protocol-Ports / Services</strong> click <strong>Add &gt; TCP</strong> and type <code>3389</code>, then <strong>Add &gt; UDP</strong> and type <code>3389</code>, then <strong>Save</strong>. Repeat for all three secured entity cards. The Default card otherwise keeps an <strong>Inbound default rule</strong> with no traffic. RDP opens on TCP 3389 and then moves the session to UDP 3389 when it can; the lab first allowed TCP only, and Discovered Traffic listed UDP 3389 from the admin workstation. Sessions still work on TCP alone, but slower.</p>
+<p><strong>Step 6. Outbound destinations.</strong> In the right column click <strong>Add Destination</strong> three times, Entity <strong>VM</strong> each time:</p>
+<ol>
+<li>Category <code>LabRole:DomainController</code>, <strong>Apply</strong> (VM 1: LABDC01, 198.19.250.189, VLAN Basic).</li>
+<li>Categories <code>AppType:Employee_Payroll</code> and <code>FlowLabTier:web</code> as two chips, <strong>Apply</strong> (VM 2: web01 and web02).</li>
+<li>Category <code>LabRole:Jumpbox</code>, <strong>Apply</strong> (VM 1: jump01).</li>
+</ol>
+<p>Click the number on a card to open <strong>VM Details</strong> and check which VMs it resolved to.</p>
+<p><strong>Step 7. Outbound rules.</strong> Outbound rules are drawn the other way round: click the <strong>destination card</strong> in Outbounds first, then the <strong>+</strong> on the secured entity card. <strong>Create Outbound Rule</strong> opens with the secured entity on the left and the destination on the right. Set <strong>Allow Specific Traffic</strong>, the description, and the traffic, then <strong>Save</strong>. For a service group click <strong>Add &gt; Service</strong> and pick it; for a port click <strong>Add &gt; TCP</strong>.</p>
+<div class="tw"><table class="grid">
+<thead>
+<tr>
+<th>Destination card (click first)</th>
+<th>Secured entity (then its +)</th>
+<th>Traffic</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LabRole:DomainController</td>
+<td>ADGroup:Default</td>
+<td>Service AD-Services</td>
+<td><code>AD services</code></td>
+</tr>
+<tr>
+<td>LabRole:DomainController</td>
+<td>ADGroup:FlowLab-Finance</td>
+<td>Service AD-Services</td>
+<td><code>AD services</code></td>
+</tr>
+<tr>
+<td>LabRole:DomainController</td>
+<td>ADGroup:FlowLab-IT</td>
+<td>Service AD-Services</td>
+<td><code>AD services</code></td>
+</tr>
+<tr>
+<td>Payroll web</td>
+<td>ADGroup:FlowLab-Finance</td>
+<td>TCP 80</td>
+<td><code>Payroll web</code></td>
+</tr>
+<tr>
+<td>Payroll web</td>
+<td>ADGroup:FlowLab-IT</td>
+<td>TCP 80</td>
+<td><code>Payroll web</code></td>
+</tr>
+<tr>
+<td>LabRole:Jumpbox</td>
+<td>ADGroup:FlowLab-IT</td>
+<td>TCP 22</td>
+<td><code>IT SSH</code></td>
+</tr>
+</tbody>
+</table></div>
+<figure><img loading="lazy" src="img/S13-06b1-outbound-ad.webp" alt="Outbound rule: FlowLab-Finance to the DC with AD-Services"><figcaption>Outbound rule: FlowLab-Finance to the DC with AD-Services</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-06b2-outbound-ssh.webp" alt="Outbound rule: FlowLab-IT to the jumpbox on TCP 22"><figcaption>Outbound rule: FlowLab-IT to the jumpbox on TCP 22</figcaption></figure>
+
+<p><strong>Step 8. Delete Allow All.</strong> Outbounds shows an <strong>Allow All</strong> card next to your destinations. Open its <strong>⋮</strong> and delete it. <strong>Configured</strong> then reads <strong>(3/3)</strong> with only the three destinations. If the editor says "You have one element that is not connected", a card has no rule: connect it or remove it.</p>
+<figure><img loading="lazy" src="img/S13-06b3-canvas-fixed.webp" alt="Final canvas: RDP and AD services on all three entities"><figcaption>Final canvas: RDP and AD services on all three entities</figcaption></figure>
+
+<p><strong>Step 9. Intra-entity rule.</strong> Each secured entity card has a <strong>⟳</strong> icon: "Allow All traffic within entities in this Secured Entity". Leave it. It lets two desktops in the same group reach each other; Phase 10A shows how to narrow it.</p>
+<p><strong>Step 10. Review and apply.</strong> Click <strong>Next</strong>. <strong>Configuration Summary</strong>: Policy Type Application, Secured Entities Configured 3, Inbounds configured 1, Outbounds configured 3, IPv4, Policy Hit Logs Enabled. Select <strong>Apply (Monitor)</strong> and click <strong>Confirm</strong>. The policy page shows <strong>Status: Monitoring</strong>, <strong>Scope VLANs Only</strong>, and in the List view three inbound rules: Admin RDP to each group.</p>
+<figure><img loading="lazy" src="img/S13-06c-review.webp" alt="Review: 3 secured entities, 1 inbound, 3 outbounds"><figcaption>Review: 3 secured entities, 1 inbound, 3 outbounds</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-06d-list-view.webp" alt="FlowLab-VDI in Monitor, List view"><figcaption>FlowLab-VDI in Monitor, List view</figcaption></figure>
+
+<p>Check before moving on: in the Visual view, Admin-Workstations connects to all three secured entities and LabRole:DomainController connects to all three. The first build of this lab missed both rules on Default. In Monitor nothing breaks, but in Enforce a desktop with nobody logged on would refuse RDP and could not reach the DC, so no user could ever log on. Within minutes of saving, Outbounds shows a <strong>Discovered</strong> list: flows from the desktops that match no rule, such as Windows Update. They would be dropped in Enforce; VDI-08 reads them.</p>
+<h3 id="vdi-07-let-the-desktops-reach-the-web-tier">VDI-07. Let the desktops reach the web tier</h3>
+<p>The web tier is secured by FlowLab-App, which accepts TCP 80 only from <code>LabRole:Client</code>. FlowLab-VDI allows the desktops to send TCP 80; FlowLab-App must also accept it (Phase 10B: an east-west flow needs an outbound rule on the source side and an inbound rule on the destination side).</p>
+<p><code>ADGroup</code> values cannot be used outside a VDI policy in pc.7.6.0.8. In the FlowLab-App editor, <strong>Add Source &gt; VM &gt; Category</strong> returns "Nothing found" for <code>FlowLab-Finance</code> and for <code>ADGroup</code>. So the web side accepts the desktops by address, and the user check stays on the desktop side: FlowLab-VDI only lets a desktop with a Finance or IT user send TCP 80, and a desktop in Default has no outbound rule to the web tier.</p>
+<figure><img loading="lazy" src="img/S13-07b-adgroup-not-offered.webp" alt="ADGroup values are not offered in an Application policy"><figcaption>ADGroup values are not offered in an Application policy</figcaption></figure>
+
+<ol>
+<li>Go to <strong>Infrastructure &gt; Network &amp; Security &gt; Security Policies</strong>, open the <strong>Addresses</strong> tab and click <strong>Create Address</strong>. <strong>Name</strong> <code>VDI-Desktops</code>, <strong>Project</strong> <code>_internal</code>. Under <strong>Input IPv4 Subnet or IP range</strong> add <code>198.19.235.52/32</code> and <code>198.19.235.53/32</code>. Click <strong>Save</strong>. At a client, enter the VDI pool subnet, because desktops in a pool get their addresses from DHCP.</li>
+<li>Open <strong>Security Policies &gt; List</strong>, click <strong>FlowLab-App</strong>, then <strong>Update</strong> and <strong>Next</strong>.</li>
+<li>In Inbounds click <strong>Add Source</strong>: Entity <strong>Address Group</strong>, <strong>Address Group</strong> <code>VDI-Desktops</code>, <strong>Apply</strong>. The card reads <strong>Network Address 2</strong>.</li>
+<li>Click the <strong>VDI-Desktops</strong> card, then the <strong>+</strong> on the Web secured entity card (<code>AppType:Employee_Payroll</code> + <code>FlowLabTier:web</code>, VM 2). <strong>Allow Specific Traffic</strong>, <strong>Description</strong> <code>VDI Web</code>, <strong>Add &gt; TCP</strong> <code>80</code>, <strong>Save</strong>.</li>
+<li>Click <strong>Next</strong>, keep <strong>Apply (Enforce)</strong>, click <strong>Confirm</strong>. The page reports "A request to update the policy has been sent".</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-07c-vdi-desktops.webp" alt="VDI-Desktops address with the two desktop IPs"><figcaption>VDI-Desktops address with the two desktop IPs</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-07a1-vdi-web-rule.webp" alt="FlowLab-App: VDI Web rule on TCP 80"><figcaption>FlowLab-App: VDI Web rule on TCP 80</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-07a2-flowlab-app-enforced.webp" alt="FlowLab-App enforced with the VDI-Desktops source"><figcaption>FlowLab-App enforced with the VDI-Desktops source</figcaption></figure>
+
+<p>Address groups in inbound rules ignore the policy scope and always apply globally (FNS guide 7.6). That does not matter here, but it is why an address source shows no VLANs only note on its card.</p>
+<h3 id="vdi-08-test">VDI-08. Test</h3>
+<p>Every test runs the same three checks from the desktop. Paste this into PowerShell:</p>
+<pre><code class="language-powershell">$t = @(@('LABDC01 LDAP','198.19.250.189',389),@('web01 HTTP','198.19.235.41',80),@('jump01 SSH','198.19.235.46',22))
+foreach($x in $t){ $r = Test-NetConnection $x[1] -Port $x[2] -WarningAction SilentlyContinue; '{0,-14} {1}' -f $x[0],$r.TcpTestSucceeded }
+</code></pre>
+<p>To read the hit logs, log in to syslog01 (<code>ssh flowadmin@198.19.235.50</code>) and run <code>sudo grep -h "FlowLab-VDI" /var/log/remote/*.log | tail -15</code>. To pick out the test flows only, add <code>| grep -E "DST=198\.19\.235\.(41|46) "</code> before <code>tail</code>.</p>
+<p>Windows 11 runs one interactive session at a time. Logging in over RDP as a domain user first disconnects a console session open as <code>vdiuser</code>; Windows asks before it does.</p>
+<p><strong>Part A. Monitor</strong></p>
+<ol>
+<li><strong>Default desktop.</strong> Open <strong>vdi01 &gt; Launch Console</strong> and log in as <code>.\vdiuser</code> (local, so the desktop stays in Default). Run the script: all three True, because Monitor blocks nothing.</li>
+<li><strong>Hit logs for Default.</strong> On syslog01 the DC flows from 198.19.235.52 show <code>ACTION=ALLOW</code> with <code>DESCRIPTION=AD services</code>: UDP 53 (DNS), UDP 389 (LDAP ping) and TCP 445 (Group Policy). The web01 TCP 80 and jump01 TCP 22 flows show <code>ACTION=MONITOR</code>: Enforce would drop them for a desktop with nobody logged on. So do the Windows flows to Microsoft addresses on TCP 443 and 80, and the UDP 137 NetBIOS lookups that <code>Test-NetConnection</code> sends alongside its TCP test.</li>
+<li><strong>Finance user.</strong> From a workstation in Admin-Workstations, Remote Desktop to <code>198.19.235.52</code> as <code>LAB\fin.user1</code>. Within a minute <strong>vdi01 &gt; Categories</strong> shows <code>ADGroup: FlowLab-Finance</code> linked to <strong>FlowLab-VDI</strong>. The script shows all three True.</li>
+<li><strong>IT user.</strong> Remote Desktop to <code>198.19.235.53</code> as <code>LAB\it.user1</code>. <strong>vdi02 &gt; Categories</strong> shows <code>ADGroup: FlowLab-IT</code>; the script shows all three True.</li>
+<li><strong>Discovered traffic.</strong> Open <strong>FlowLab-VDI</strong>, switch to <strong>List</strong>. The inbound <strong>Discovered Traffic</strong> in this lab held UDP 3389 from the admin workstation (198.18.0.230) to both groups, which led to the UDP rule in VDI-06 step 5, and TCP 7680 from vdi01 to the other group: Windows Update Delivery Optimization sharing updates between peers. The outbound list held 113 flows, nearly all TCP 443 to Microsoft addresses. None is needed for this lab. At a client, this list is where you find what the desktops still need before enforcing: the VDI broker and gateway, file and print servers, the update server, the proxy, licensing.</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-08a-default-monitor.webp" alt="Default desktop in Monitor: all three tests pass"><figcaption>Default desktop in Monitor: all three tests pass</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-08c-vdi01-finance.webp" alt="vdi01 in ADGroup FlowLab-Finance after fin.user1 logs on"><figcaption>vdi01 in ADGroup FlowLab-Finance after fin.user1 logs on</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-08e-vdi02-it.webp" alt="vdi02 in ADGroup FlowLab-IT after it.user1 logs on"><figcaption>vdi02 in ADGroup FlowLab-IT after it.user1 logs on</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-08g1-discovered-inbound.webp" alt="Inbound discovered traffic: UDP 3389 and TCP 7680"><figcaption>Inbound discovered traffic: UDP 3389 and TCP 7680</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-08g2-discovered-outbound.webp" alt="Outbound rules and discovered traffic"><figcaption>Outbound rules and discovered traffic</figcaption></figure>
+
+<p><strong>Part B. Enforce</strong></p>
+<ol start="6">
+<li>Open <strong>FlowLab-VDI</strong>, click <strong>Apply &gt; Apply (Enforce)</strong>, type <code>ENFORCE</code> and confirm. Both RDP sessions stay up, because Admin RDP is allowed.</li>
+<li>Run the script in both sessions again.</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-08h-finance-enforced.webp" alt="Enforce: fin.user1 loses SSH to jump01"><figcaption>Enforce: fin.user1 loses SSH to jump01</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-08i-it-enforced.webp" alt="Enforce: it.user1 keeps all three"><figcaption>Enforce: it.user1 keeps all three</figcaption></figure>
+
+<p><strong>Part C. Change of user</strong></p>
+<ol start="8">
+<li>Sign fin.user1 out of vdi01, then Remote Desktop to <code>198.19.235.52</code> as <code>LAB\it.user1</code>. vdi01 changes to <code>ADGroup: FlowLab-IT</code> and the script now shows jump01 True.</li>
+</ol>
+<figure><img loading="lazy" src="img/S13-08j-vdi01-it.webp" alt="vdi01 moves to FlowLab-IT when it.user1 logs on"><figcaption>vdi01 moves to FlowLab-IT when it.user1 logs on</figcaption></figure>
+
+<figure><img loading="lazy" src="img/S13-08k-vdi01-it-script.webp" alt="vdi01 as it.user1: SSH to jump01 works again"><figcaption>vdi01 as it.user1: SSH to jump01 works again</figcaption></figure>
+
+<p>Results in this lab:</p>
+<div class="tw"><table class="grid">
+<thead>
+<tr>
+<th>Test</th>
+<th>Default, Monitor</th>
+<th>fin.user1 on vdi01, Enforce</th>
+<th>it.user1 on vdi02, Enforce</th>
+<th>it.user1 on vdi01, Enforce</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LABDC01 TCP 389</td>
+<td>True (allow)</td>
 <td>True</td>
 <td>True</td>
 <td>True</td>
 </tr>
 <tr>
 <td>web01 TCP 80</td>
-<td>False</td>
+<td>True (would drop)</td>
+<td>True</td>
 <td>True</td>
 <td>True</td>
 </tr>
 <tr>
 <td>jump01 TCP 22</td>
-<td>False</td>
-<td>False</td>
+<td>True (would drop)</td>
+<td><strong>False</strong></td>
+<td>True</td>
 <td>True</td>
 </tr>
 </tbody>
 </table></div>
-<ol start="6">
-<li><strong>Logoff behavior.</strong> Log fin.user1 off vdi01 and check the categories again: <code>ADGroup:FlowLab-Finance</code> stays until the next logon (FNS does not detect logoffs). Then log in to vdi01 as <code>FLOWLAB\it.user1</code> and confirm the category changes to <code>ADGroup:FlowLab-IT</code>.</li>
-</ol>
+<p>The same desktop, vdi01, lost SSH to jump01 as a Finance user and got it back as an IT user, with no change to the VM or the policy.</p>
+<p><strong>How desktops move between groups (findings from this lab):</strong></p>
+<ul>
+<li><strong>A logon moves the desktop.</strong> Within about a minute of a domain logon, ID Based Security replaces the desktop's <code>ADGroup</code> value with the group of the user who logged on.</li>
+<li><strong>A logoff does not.</strong> After fin.user1 signed out, vdi01 kept <code>FlowLab-Finance</code> until the next logon. A desktop keeps the last user's access until someone else logs on.</li>
+<li><strong>A user in no referenced group removes the value.</strong> <code>LAB\Administrator</code> logons left the desktops with no <code>ADGroup</code> value at all, outside the VDI policy (VDI-04). Add every group that logs on to the desktops, or keep admin work to local accounts.</li>
+<li><strong>A desktop never goes back to Default on its own.</strong> Re-saving the VDI VM Filter only restores Default to desktops with no <code>ADGroup</code> value, and <strong>Manage Categories</strong> refuses to remove an <code>ADGroup</code> value: "Removal of 'ADGroup' is not supported". So Default under Enforce could not be tested a second time in this lab. Its rules are the Default rows in VDI-06 and its expected result is LABDC01 True, web01 and jump01 False, as the Monitor hit logs in step 2 show.</li>
+<li><strong>Pooled and multi-session desktops change the picture.</strong> This lab uses single-user Windows 11 desktops. On a multi-session host several users with different groups share one VM and one IP, and the category can follow only one of them. Design the groups around the host pool, not the user, for those hosts.</li>
+</ul>
+<figure><img loading="lazy" src="img/S13-08l-removal-not-supported.webp" alt="ADGroup values cannot be removed by hand"><figcaption>ADGroup values cannot be removed by hand</figcaption></figure>
+
 <p>Alerts to know: <strong>803003</strong> (Prism Central lost connectivity to a domain controller), <strong>803005</strong> (state lost after reconnecting) and <strong>803007</strong> (the service account is invalid, for example after a password change). Update the service account password in <strong>ID Based Security</strong> whenever it changes in AD.</p>
 <h2 id="16-reference">Reference</h2>
 <h3 id="ports-beyond-the-phase-1-table">Ports beyond the Phase 1 table</h3>
@@ -3411,6 +3688,7 @@ sudo grep -h &quot;FlowLab-App&quot; /var/log/remote/*.log | grep -E &quot;SRC=1
 <li class="todo">Delete the FlowLab protection policy and recovery plan, and any recovered VMs on CIC-Cisco-NTX.</li>
 <li class="todo">Keep <code>FlowLab-VLAN</code> on both clusters if the Flow Virtual Networking guide comes next.</li>
 </ul>
+<p>Phase 13 objects, if you remove them: FlowLab-VDI policy; the VDI-Desktops source and VDI Web rule in FlowLab-App, then the VDI-Desktops address; the AD-Services service group; <code>LabRole:DomainController</code> on LABDC01 and the <code>DomainController</code> value; in <strong>ID Based Security</strong>, the referenced AD groups, the VDI VM Filter and the domain (<strong>Delete</strong>); vdi01 and vdi02; on LABDC01, the FlowLab VDI GPO, the Desktops and FlowLab OUs with their accounts, and the svc-flowid DCOM and WMI rights. Put the DC time source back only if something else depended on the local clock.</p>
 <p>Leave Flow and FNS enabled if you plan to keep practising. Disabling the Network Controller has its own documented procedure in the Flow Virtual Networking guide; follow it step by step, because Flow resources must be removed first.</p>
 <h3 id="sources">Sources</h3>
 <p>The procedures in this guide come from the NCP-NS 7.5 study guide and the Networking Essentials for Flow primer, which cite the Flow Network Security Guide 5.2.0, Flow Virtual Networking Guide 6.0, TN-2094, the Prism Central Admin Center Guides 2024.2 and 7.6, the Nutanix Ports and Protocols reference, Configuration Maximums and KB-13595. The 7.6 changes come from the pages below.</p>
@@ -3462,7 +3740,7 @@ write_files:
     permissions: '0644'
     content: |
       listen-address=198.19.235.47
-      bind-interfaces
+      bind-dynamic
       no-resolv
       server=198.19.250.189
       domain=lab.local
