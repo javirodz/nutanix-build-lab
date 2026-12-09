@@ -143,3 +143,18 @@
   });
   window.addEventListener('resize', function () { if (!box.hidden) fit(); });
 })();
+
+// Keep the sticky contents column below the floating top bar. The bar's height changes with the
+// window width (title and tools can wrap) and when it slims on scroll, so measure it.
+(function () {
+  var bar = document.querySelector('.topbar');
+  if (!bar) return;
+  var root = document.documentElement;
+  function fit() {
+    if (window.innerWidth <= 900) { root.style.removeProperty('--bar'); return; }
+    root.style.setProperty('--bar', Math.ceil(bar.offsetHeight + 20) + 'px');
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  if ('ResizeObserver' in window) new ResizeObserver(fit).observe(bar);
+})();

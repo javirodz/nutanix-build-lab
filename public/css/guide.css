@@ -59,3 +59,9 @@ html.lb-open { overflow: hidden; }
   .lb-tools { justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) { .doc figure img { transition: none; } }
+
+/* keep the contents column below the floating top bar; --bar is the measured bar height (guide.js) */
+@media (min-width: 901px) {
+  .guide .side { top: calc(var(--bar, var(--top)) + 4px); height: calc(100vh - var(--bar, var(--top)) - 20px); }
+  .doc h2, .doc h3 { scroll-margin-top: calc(var(--bar, var(--top)) + 24px); }
+}
