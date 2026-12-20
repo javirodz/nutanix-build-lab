@@ -254,6 +254,9 @@
 
   /* ---------- views ---------- */
   const VIEWS = {};
+  const isoCtx = () => ({ lab, fail, vmsOn, pcOn, pcUp, nodeDrives });
+  VIEWS.iso = () => window.NBL_ISO.overview(isoCtx());
+  VIEWS.tour = () => window.NBL_ISO.tour(isoCtx());
 
   VIEWS.physical = function () {
     const U = 20, units = 42, top = 24, x0 = 50, rw = 330;
@@ -1003,7 +1006,10 @@
     return [
       { g: 'Start from', items: [{ id: 'empty', label: 'Empty lab', sub: 'Build a cluster from scratch', start: 1, act: 'empty' }] },
       { g: 'Completed examples', items: Object.keys(window.NBL_PRESETS).map((k) => ({ id: 'preset-' + k, icon: '▸', label: window.NBL_PRESETS[k].short || window.NBL_PRESETS[k].label, act: 'preset:' + k })) },
-      { g: 'Learn', items: [{ id: 'concepts', icon: '?', label: 'Nutanix concepts', view: 'concepts' }] },
+      { g: 'Learn', items: [
+        { id: 'iso', icon: '◇', label: 'Cluster at a glance', view: 'iso', badge: 'new' },
+        { id: 'tour-write', icon: '▶', label: 'How a write is protected', view: 'tour', badge: 'new' },
+        { id: 'concepts', icon: '?', label: 'Nutanix concepts', view: 'concepts' }] },
       { g: 'Physical', items: [
         { id: 'nodetype', icon: '◧', label: 'Node type', view: 'physical', edit: ['hardware', 'hw'] },
         { id: 'nodes', icon: '▤', label: 'Nodes', view: 'physical', list: 'nodes', count: lab.nodes.length },
@@ -1028,12 +1034,13 @@
   function renderSide() {
     $('#side').innerHTML = menu().map((grp) => `<div class="sgroup"><div class="sglabel">${esc(grp.g)}</div>` + grp.items.map((it) => it.start
       ? `<button class="sitem start${menuSel === it.id ? ' on' : ''}" data-menu="${it.id}"><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></button>`
-      : `<button class="sitem${menuSel === it.id ? ' on' : ''}${it.soon ? ' soon' : ''}" data-menu="${it.id}"><span class="sicon">${it.icon}</span><span class="slabel">${esc(it.label)}</span>${it.count !== undefined ? `<span class="scount">${it.count}</span>` : ''}${it.soon ? '<span class="scount">soon</span>' : ''}</button>`).join('') + '</div>').join('');
+      : `<button class="sitem${menuSel === it.id ? ' on' : ''}${it.soon ? ' soon' : ''}" data-menu="${it.id}"><span class="sicon">${it.icon}</span><span class="slabel">${esc(it.label)}</span>${it.count !== undefined ? `<span class="scount">${it.count}</span>` : ''}${it.soon ? '<span class="scount">soon</span>' : ''}${it.badge ? `<span class="scount new">${esc(it.badge)}</span>` : ''}</button>`).join('') + '</div>').join('');
   }
   function pickMenu(id) {
     const it = [].concat(...menu().map((g) => g.items)).find((x) => x.id === id);
     if (!it) return;
     if (it.act) { runStart(it.act); return; }
+    if (id === 'tour-write' && menuSel !== id) window.NBL_ISO.setStep(0);
     menuSel = id; lastList = null;
     if (it.view) view = it.view;
     sel = null;
@@ -1100,6 +1107,8 @@
       ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
       return;
     }
+    const tb = e.target.closest('[data-tour]');
+    if (tb) { if (!tb.disabled) { window.NBL_ISO.setStep(Number(tb.dataset.tour)); render(false); } return; }
     if (e.target.closest('[data-fail]')) return;
     const t = e.target.closest('[data-type]');
     if (t) openEditor(t.dataset.type, t.dataset.id);
