@@ -185,7 +185,7 @@
   const TOURS = {
     write: {
       title: 'How a write is protected',
-      intro: 'Follow one write from a VM until it is safe on two nodes. This is the replication factor (RF) at work.',
+      intro: 'Follow one write from a VM until it is safely stored on more than one node. This is the replication factor (RF) at work.',
       steps: [
         { short: 'A VM writes', tag: 'Concept', title: 'A VM writes data',
           text: 'An application in <b>{vm}</b> on <b>{n1}</b> saves a file. The VM only sees a virtual disk. It has no idea where the data really lands.',
