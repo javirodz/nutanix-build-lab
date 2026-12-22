@@ -60,7 +60,7 @@
         { id: 'oob', name: 'OOB-SW', role: 'Out-of-band (IPMI)', model: '1GbE access switch (example)', mgmtIp: '10.10.11.4' }
       ],
       nodes: makeNodes(opts.nodes, twoByTwo),
-      pc: { deployed: true, name: 'PC-01', deployment: 'Single VM', size: 'Small', vcpu: 6, ramGB: 28, ip: '10.10.10.60', fqdn: 'pc01.lab.example', host: 'n1' },
+      pc: { deployed: true, name: 'PC-01', deployment: 'Single VM', size: 'Small', vcpu: 6, ramGB: 26, diskGB: 500, ip: '10.10.10.60', fqdn: 'pc01.lab.example', host: 'n1' },
       services: {
         dns: ['10.10.5.10', '10.10.5.11'],
         ntp: ['0.pool.ntp.org', '1.pool.ntp.org', '2.pool.ntp.org'],

@@ -1,4 +1,4 @@
-/* Nutanix Build Lab: isometric scenes (prototype). Vanilla SVG, no build step. */
+/* Nutanix Build Lab: isometric scenes. Vanilla SVG, no build step. */
 (function () {
   'use strict';
 
@@ -151,14 +151,16 @@
 
     // storage pool slab under the cluster slab: the pool spans every node
     const ctrs = lab.storage.containers.length + ' container' + (lab.storage.containers.length === 1 ? '' : 's');
-    s += `<g class="iobj" data-type="pool" data-id="pool">` + sc.box(-0.6, -0.6, 0, pw + 1.2, pd + 1.2, poolH, 'm-pool') +
-      sc.label(-0.6, pd + 0.6, 0, pw + 1.2, poolH, ['Storage pool: ' + lab.storage.poolName + ', ' + ctrs, 'Storage pool: ' + lab.storage.poolName, lab.storage.poolName], 'left', 't-face t-inv') + '</g>';
+    const ext = ctx.ext && ctx.ext(); // external storage: the slab is the array instead of the storage pool
+    s += (ext ? '<g class="iobj" data-type="extstore" data-id="ext">' : '<g class="iobj" data-type="pool" data-id="pool">') + sc.box(-0.6, -0.6, 0, pw + 1.2, pd + 1.2, poolH, 'm-pool') +
+      sc.label(-0.6, pd + 0.6, 0, pw + 1.2, poolH, ext ? ['External storage: ' + ext.name + ', ' + ext.label + ', ' + ext.protocol, 'External storage: ' + ext.name, ext.name]
+        : ['Storage pool: ' + lab.storage.poolName + ', ' + ctrs, 'Storage pool: ' + lab.storage.poolName, lab.storage.poolName], 'left', 't-face t-inv') + '</g>';
     s += `<g class="iobj" data-type="cluster" data-id="cluster">` + sc.box(0, 0, poolH, pw, pd, baseH, 'm-base') +
       sc.label(0, pd, poolH, pw, baseH, [lab.cluster.name + ' cluster, ' + lab.cluster.hypervisor + ', RF' + lab.cluster.rf, lab.cluster.name + ', RF' + lab.cluster.rf, lab.cluster.name], 'left', 't-face') + '</g>';
 
     // nodes back to front so nearer blocks cover farther ones
     const order = nodes.map((nd, i) => i).sort((a, b) => { const pa = nodeXY(a), pb = nodeXY(b); return (pa[0] + pa[1]) - (pb[0] + pb[1]); });
-    const drives = ctx.nodeDrives();
+    const drives = ext ? 0 : ctx.nodeDrives();
     order.forEach((i) => {
       const nd = nodes[i], [x, y] = nodeXY(i), down = ctx.fail && ctx.fail.nodes.has(nd.id);
       sc.lift = zTop;
@@ -201,11 +203,11 @@
       s += sc.label(px, py + 12, 0, 16, 3, 'not deployed', 'top', 't-ghost', { max: 13, align: 'middle' });
     }
 
-    const legend = '<div class="ilegend"><span><i class="lg-cvm"></i>CVM</span><span><i class="lg-vm"></i>VM</span><span><i class="lg-pc"></i>Prism Central VM</span><span><i class="lg-drive"></i>Data drive</span><span><i class="lg-a"></i>TOR-A uplink</span><span><i class="lg-b"></i>TOR-B uplink</span>' +
+    const legend = '<div class="ilegend"><span><i class="lg-cvm"></i>CVM</span><span><i class="lg-vm"></i>VM</span><span><i class="lg-pc"></i>Prism Central VM</span>' + (ext ? '' : '<span><i class="lg-drive"></i>Data drive</span>') + '<span><i class="lg-a"></i>TOR-A uplink</span><span><i class="lg-b"></i>TOR-B uplink</span>' +
       `<span>Uplink bond: ${esc(lab.network.bondMode)}</span>` +
       (ctx.pcUp() ? '<span><i class="lg-link"></i>Prism Central to cluster, HTTPS 9440</span>' +
         `<span><i class="lg-link ok"></i>${(lab.services.directoryTarget || 'Prism Central only') === 'Prism Central only' ? 'Directory: Prism Central only' : 'Directory: PE and PC'}</span>` : '') + '</div>';
-    return head(ctx, 'Cluster at a glance', 'An isometric picture of the whole lab: nodes on a shared storage pool, uplinks to both top-of-rack switches, and Prism Central managing the cluster. Click any object to edit it.') +
+    return head(ctx, 'Cluster at a glance', 'An isometric picture of the whole lab: nodes on ' + (ext ? 'external storage' : 'a shared storage pool') + ', uplinks to both top-of-rack switches, and Prism Central managing the cluster. Click any object to edit it.') +
       `<div class="iso-wrap">${sc.wrap(s, 26)}</div>` + legend;
   }
 
@@ -299,12 +301,13 @@
       s += sc.tag(nx(1) + vmPos[0], vmPos[1], vmHead, 'VM restarted by HA', 'ok', 96, 1);
     }
     sc.lift = 0;
-    return { svg: sc.wrap(s, 22, 'tour'), names, rf, vmName };
+    return { svg: sc.wrap(s, 22), names, rf, vmName };
   }
 
   function tourView(ctx) {
     const T = TOURS[tour.id], n = T.steps.length, i = Math.min(tour.step, n - 1), st = T.steps[i];
     if (ctx.lab.nodes.length && ctx.lab.nodes.length < 3) return head(ctx, T.title, 'This tutorial needs a cluster of at least 3 nodes. Add nodes or load a completed example.');
+    if (ctx.ext && ctx.ext()) return head(ctx, T.title, 'This tutorial covers clusters that store data on their own drives. This lab uses external storage, so the array protects the data. Switch the lab to HCI storage or load a completed example to follow the write path.');
     const sc = tourScene(ctx, i);
     const others = sc.rf === 3 ? sc.names[1] + ' and ' + sc.names[2] : sc.names[1];
     const fill = (t) => t.replace(/\{vm\}/g, esc(sc.vmName)).replace(/\{n1\}/g, esc(sc.names[0])).replace(/\{n2\}/g, esc(sc.names[1]))

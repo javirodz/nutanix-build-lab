@@ -1,0 +1,10 @@
+# Security headers for every static asset (Cloudflare Workers static assets read this file).
+# script-src allows Cloudflare Web Analytics, which Cloudflare adds to the pages at the edge.
+# style-src needs 'unsafe-inline' because the diagrams use style attributes.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://cloudflareinsights.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Strict-Transport-Security: max-age=31536000
