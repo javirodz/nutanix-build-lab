@@ -444,3 +444,20 @@ svg.iso polygon.is-down { fill: var(--bad-soft) !important; stroke: var(--bad); 
 .tnav:disabled { opacity: .4; cursor: default; }
 .tnav.next { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; font-size: 14px; padding: 0 24px; }
 .scount.new { background: var(--accent); color: #fff; }
+
+/* management view */
+.m-svc.ib-t { fill: var(--ad-t); } .m-svc.ib-l { fill: var(--ad-l); } .m-svc.ib-r { fill: var(--ad-r); }
+.m-oob.ib-t { fill: var(--op-t); } .m-oob.ib-l { fill: var(--op-l); } .m-oob.ib-r { fill: var(--op-r); }
+.ighost { pointer-events: all; }
+svg.iso .iobj.sel polygon { stroke: var(--sel); stroke-width: 2.2; }
+.mlink { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.k-core { stroke: var(--sw); border-color: var(--sw); } .k-dir { stroke: var(--flow-ok); border-color: var(--flow-ok); } .k-reg { stroke: var(--link-a); border-color: var(--link-a); }
+.k-out { stroke: var(--pw-vm); border-color: var(--pw-vm); } .k-oob { stroke: var(--ipmi); border-color: var(--ipmi); stroke-dasharray: 5 4; }
+.ilegend i.lg-line { width: 18px; height: 0; border-top-width: 2px; border-top-style: solid; border-radius: 0; vertical-align: 3px; } .ilegend i.lg-line.k-oob { border-top-style: dashed; }
+.mcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 14px; }
+.mcard h3 { margin: 0 0 6px; font-size: 15px; }
+.mcard dl { margin: 0; }
+.mrow { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; border-top: 1px solid var(--hair); font-size: 13px; }
+.mrow:first-child { border-top: 0; }
+.mrow dt { color: var(--muted); flex: none; }
+.mrow dd { margin: 0; text-align: right; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }

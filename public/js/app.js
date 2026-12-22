@@ -332,6 +332,7 @@
   const isoCtx = () => ({ lab, fail, vmsOn, pcOn, pcUp, nodeDrives, ext: () => (isExt() ? { name: lab.storage.ext.name, label: extV().short, protocol: extV().protocol } : null) });
   VIEWS.iso = () => window.NBL_ISO.overview(isoCtx());
   VIEWS.tour = () => window.NBL_ISO.tour(isoCtx());
+  VIEWS.management = () => window.NBL_ISO.management(Object.assign(isoCtx(), { sel, ft, pcScale, pcHosts }));
 
   /* Rack positions: switches at U42-U40, node blocks stacked down from U38. */
   const RACK_UNITS = 42, NODE_TOP_U = 38;
@@ -758,61 +759,6 @@
     });
     t += '</tbody></table>';
     return head('VM view', 'Where each workload runs. Every host has its own CVM; Prism Central runs as a regular VM on the cluster. Click a VM to resize it, change its network or move it to another host.', '<button class="btn primary" data-act="addVm">Add VM</button>') + h + t;
-  };
-
-  VIEWS.management = function () {
-    const W = 1100;
-    let s = `<svg class="diagram" viewBox="0 0 ${W} 520">`;
-    const sv = lab.services;
-    const svcs = [
-      { id: 'dns', label: 'DNS', val: sv.dns.join(', '), x: 40 },
-      { id: 'ntp', label: 'NTP', val: sv.ntp.join(', '), x: 250 },
-      { id: 'directory', label: 'Directory', val: sv.directory, x: 460 },
-      { id: 'smtp', label: 'SMTP', val: sv.smtp, x: 670 },
-      { id: 'syslog', label: 'Syslog', val: sv.syslog, x: 880 }
-    ];
-    const dirBoth = sv.directoryTarget === 'Prism Central and Prism Element';
-    svcs.forEach((x) => {
-      s += G('service', x.id, R(x.x, 20, 180, 56, 'svc') + T(x.x + 90, 42, x.label, 't-title', 'middle') + T(x.x + 90, 62, x.val.length > 24 ? x.val.slice(0, 23) + '...' : x.val, 't-mono t-muted', 'middle'));
-      if (x.id === 'dns' || x.id === 'ntp') {
-        s += C(x.x + 80, 76, 230 + (x.id === 'ntp' ? 40 : 0), 190, 'wire') + C(x.x + 100, 76, 740 + (x.id === 'ntp' ? 20 : 0), 190, 'wire');
-      } else if (x.id === 'directory') {
-        s += C(x.x + 110, 76, 800, 190, 'wire-a') + T(x.x + 190, 132, 'AD sign-in', 't-muted', 'middle');
-        if (dirBoth) s += C(x.x + 70, 76, 330, 190, 'wire-a');
-      } else {
-        s += C(x.x + 90, 76, 860 + (x.id === 'syslog' ? 40 : 0), 190, 'wire');
-      }
-    });
-    // PE
-    const peLocal = lab.cluster.peAuth !== 'Directory users allowed';
-    s += G('cluster', 'cluster', R(80, 190, 360, 190, 'host') + T(260, 212, 'Prism Element: ' + lab.cluster.name, 't-title', 'middle') +
-      T(100, 236, 'Cluster virtual IP', 't-muted') + T(420, 236, lab.cluster.vip, 't-mono', 'end') +
-      T(100, 256, 'Data services IP (iSCSI)', 't-muted') + T(420, 256, lab.cluster.dsip, 't-mono', 'end') +
-      T(100, 276, 'Software', 't-muted') + T(420, 276, lab.cluster.aos, 't-mono', 'end') +
-      T(100, 296, 'Redundancy factor', 't-muted') + T(420, 296, 'RF' + lab.cluster.rf + ' (FT' + ft() + ')', 't-mono', 'end') +
-      T(100, 316, 'Sign-in', 't-muted') + T(420, 316, peLocal ? 'Local admin only' : 'Local + directory users', 't-mono', 'end'));
-    lab.nodes.forEach((nd, i) => {
-      s += G('cvm', nd.id, R(96 + i * (328 / lab.nodes.length), 330, 328 / lab.nodes.length - 6, 38, 'cvm' + (fail.cvms.has(nd.id) || fail.nodes.has(nd.id) ? ' down' : ''), 4) + T(96 + i * (328 / lab.nodes.length) + (328 / lab.nodes.length - 6) / 2, 353, 'CVM' + (i + 1), 't-small', 'middle'));
-    });
-    // PC
-    if (!pcUp()) {
-      s += `<g class="obj" data-act="deployPc">${R(640, 190, 380, 190, 'svc')}${T(830, 270, 'Prism Central not deployed', 't-title', 'middle')}${T(830, 292, 'Click to deploy it on this cluster', 't-muted', 'middle')}</g>`;
-    } else s += G('pc', 'pc', R(640, 190, 380, 190, 'ipmi') + T(830, 212, 'Prism Central: ' + lab.pc.name, 't-title', 'middle') +
-      T(660, 236, 'Deployment', 't-muted') + T(1000, 236, (pcScale() ? 'Scale-out, 3 VMs' : 'Single VM') + ', ' + lab.pc.size, 't-mono', 'end') +
-      T(660, 256, pcScale() ? 'Virtual IP / FQDN' : 'IP / FQDN', 't-muted') + T(1000, 256, (pcScale() ? lab.pc.vip : lab.pc.ip) + ' / ' + lab.pc.fqdn, 't-mono', 'end') +
-      T(660, 276, 'Runs on', 't-muted') + T(1000, 276, pcHosts().map((h) => (node(h) || {}).name || 'unassigned').join(', '), 't-mono', 'end') +
-      T(660, 296, pcScale() ? 'Size per VM' : 'Size', 't-muted') + T(1000, 296, lab.pc.vcpu + ' vCPU / ' + lab.pc.ramGB + ' GB / ' + lab.pc.diskGB + ' GB', 't-mono', 'end') +
-      T(660, 316, 'Directory sign-in', 't-muted') + T(1000, 316, 'Active Directory', 't-mono', 'end') +
-      T(660, 346, 'Multicluster management, LCM, reporting,', 't-muted') + T(660, 362, 'categories, policies and add-on services', 't-muted'));
-    s += L(440, 285, 640, 285, 'wire-a') + T(540, 276, 'registered', 't-muted', 'middle') + T(540, 302, 'TCP 9440', 't-mono t-muted', 'middle');
-    // internet side
-    s += G('service', 'lcmSource', R(640, 430, 180, 56, 'svc') + T(730, 452, 'LCM updates', 't-title', 'middle') + T(730, 472, sv.lcmSource.length > 28 ? sv.lcmSource.slice(0, 27) + '...' : sv.lcmSource, 't-muted', 'middle'));
-    s += G('service', 'proxy', R(840, 430, 180, 56, 'svc') + T(930, 452, 'HTTP proxy', 't-title', 'middle') + T(930, 472, sv.proxy, 't-muted', 'middle'));
-    s += C(830, 380, 730, 430, 'wire') + C(830, 380, 930, 430, 'wire');
-    s += G('netcfg', 'ipmi', R(80, 430, 360, 56, 'ipmi') + T(260, 452, 'Out-of-band: IPMI on VLAN ' + lab.network.ipmiVlan, 't-title', 'middle') + T(260, 472, 'BMC consoles used by Foundation and for recovery', 't-muted', 'middle'));
-    s += L(260, 380, 260, 430, 'wire-ipmi');
-    s += '</svg>';
-    return head('Management view', `Prism Element runs inside the cluster on the CVMs and manages one cluster. Prism Central is a separate VM that registers one or more clusters for central management. ${dirBoth ? 'Active Directory is connected to both Prism Central and Prism Element.' : 'Active Directory is connected only to Prism Central, so directory users sign in there and Prism Element keeps only its local admin account.'} Both depend on DNS and NTP being correct before cluster creation; click a service to edit it.`) + s;
   };
 
   const CONCEPTS = [

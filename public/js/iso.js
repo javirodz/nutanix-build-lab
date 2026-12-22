@@ -211,6 +211,116 @@
       `<div class="iso-wrap">${sc.wrap(s, 26)}</div>` + legend;
   }
 
+  /* ---------- management scene ---------- */
+  /* Services behind, Prism Element and Prism Central on their own platforms, out-of-band and updates in front.
+     Links run on the floor in separate lanes. The same data is listed in full in the cards under the drawing. */
+  function management(ctx) {
+    const lab = ctx.lab, sv = lab.services, nodes = lab.nodes, pc = lab.pc, up = ctx.pcUp();
+    const dirBoth = sv.directoryTarget === 'Prism Central and Prism Element';
+    const sc = Scene(9);
+    const obj = (type, id, body) => `<g class="iobj${ctx.sel && ctx.sel.type === type && ctx.sel.id === id ? ' sel' : ''}" data-type="${type}" data-id="${esc(id)}">${body}</g>`;
+    // a value on up to three lines: list items one per line, "name (detail)" split before the detail
+    const lines = (v) => {
+      const list = [].concat(v || []).map(String).filter(Boolean);
+      if (list.length > 3) return [list[0], list[1], '+' + (list.length - 2) + ' more'];
+      if (list.length > 1) return list;
+      const m = (list[0] || 'Not set').match(/^(.+?) \((.+)\)$/);
+      return m ? [m[1], m[2]] : [list[0] || 'Not set'];
+    };
+    // title and values stacked on the front-left face of a box
+    const face = (x, y, z, w, h, title, vals, cls) => {
+      const row = h / (vals.length + 1.2);
+      return sc.label(x, y, z + row * vals.length, w, row * 1.2, title, 'left', 't-face ' + (cls || ''), { max: 13 }) +
+        vals.map((t, i) => sc.label(x, y, z + row * (vals.length - 1 - i), w, row, t, 'left', 't-face ' + (cls || 't-dim'), { max: 11 })).join('');
+    };
+
+    const BW = 12.5, BG = 2.5, BD = 4, BH = 7.4, PH = 4.8, CELL = 6;
+    const cols = nodes.length <= 4 ? Math.max(nodes.length, 1) : Math.ceil(Math.sqrt(nodes.length * 1.8)), rows = Math.max(Math.ceil(nodes.length / cols), 1);
+    const peW = Math.max(BW * 2 + BG, cols * CELL + 2), D = Math.max(13, rows * CELL + 2);
+    const shift = peW - (BW * 2 + BG);
+    const sx = (i) => i * (BW + BG) + (i > 1 ? shift : 0), mid = (i) => sx(i) + BW / 2;
+    const pcX = sx(3) - 2, pcW = sx(4) + BW - pcX;
+    const sFront = -14, laneShared = -7.5, laneDir = -10.6, frontY = D + 9;
+    let s = '';
+
+    // floor links, drawn first so the platforms cover their ends
+    const line = (pts, cls) => sc.path(pts.map((p) => [p[0], p[1], 0]), 'mlink ' + cls);
+    [0, 1].forEach((i) => { s += line([[mid(i), sFront], [mid(i), 0]], 'k-core'); });
+    if (up) {
+      s += line([[mid(0), laneShared], [pcX + 2.4, laneShared], [pcX + 2.4, 0]], 'k-core');
+      s += line([[mid(2), sFront], [mid(2), laneDir], [pcX + 5.2, laneDir], [pcX + 5.2, 0]], 'k-dir');
+      [3, 4].forEach((i) => { s += line([[mid(i) + 1.5, sFront], [mid(i) + 1.5, 0]], 'k-out'); });
+      s += line([[peW, D / 2], [pcX, D / 2]], 'k-reg');
+    }
+    if (dirBoth) s += line([[mid(2), sFront], [mid(2), laneDir], [peW - 3, laneDir], [peW - 3, 0]], 'k-dir');
+
+    // services
+    [['dns', 'DNS', sv.dns], ['ntp', 'NTP', sv.ntp], ['directory', 'Directory', sv.directory], ['smtp', 'SMTP', sv.smtp], ['syslog', 'Syslog', sv.syslog]].forEach((v, i) => {
+      s += obj('service', v[0], sc.box(sx(i), sFront - BD, 0, BW, BD, BH, 'm-svc') + face(sx(i), sFront, 0, BW, BH, v[1], lines(v[2])));
+    });
+
+    // Prism Element: the cluster platform with one CVM per node
+    s += obj('cluster', 'cluster', sc.box(0, 0, 0, peW, D, PH, 'm-base') + face(0, D, 0, peW, PH, ['Prism Element: ' + lab.cluster.name, lab.cluster.name], [['Cluster virtual IP ' + lab.cluster.vip, lab.cluster.vip]]));
+    sc.lift = PH;
+    const x0 = (peW - cols * CELL) / 2, y0 = (D - rows * CELL) / 2;
+    nodes.map((nd, i) => i).sort((a, b) => (a % cols + Math.floor(a / cols)) - (b % cols + Math.floor(b / cols))).forEach((i) => {
+      const nd = nodes[i], down = ctx.fail && (ctx.fail.nodes.has(nd.id) || ctx.fail.cvms.has(nd.id));
+      s += obj('cvm', nd.id, `<title>CVM on ${esc(nd.name)}</title>` + sc.pawn(x0 + (i % cols + 0.5) * CELL, y0 + (Math.floor(i / cols) + 0.5) * CELL + 0.8, 0, 'm-cvm' + (down ? ' is-down' : ''), 'CVM' + (i + 1)));
+    });
+    if (!nodes.length) s += sc.label(0, D / 2 + 1.5, 0, peW, 3, 'No nodes yet', 'top', 't-ghost', { max: 13, align: 'middle' });
+    sc.lift = 0;
+
+    // Prism Central: one VM, or three for scale-out
+    if (up) {
+      const hosts = ctx.pcHosts().map((h) => (nodes.find((nd) => nd.id === h) || {}).name || 'unassigned'), scale = ctx.pcScale(), n = scale ? 3 : 1;
+      const ip = scale ? pc.vip : pc.ip, cw = scale ? 7.6 : 13, gap = (pcW - n * cw) / (n + 1);
+      let g = sc.box(pcX, 0, 0, pcW, D, PH, 'm-pccap') + face(pcX, D, 0, pcW, PH, ['Prism Central: ' + pc.name, pc.name], [[(scale ? 'Virtual IP ' : 'IP ') + ip, ip]], 't-on');
+      sc.lift = PH;
+      for (let i = 0; i < n; i++) {
+        const x = pcX + gap + i * (cw + gap), y = (D - 8) / 2;
+        g += sc.box(x, y, 0, cw, 8, 4.6, 'm-pc') + sc.label(x, y + 8, 0, cw, 4.6, n > 1 ? 'PC ' + (i + 1) : 'PC VM', 'left', 't-face t-inv', { max: 13, align: 'middle' }) +
+          sc.label(x, y + 6, 4.6, cw, 4, hosts[i], 'top', 't-face t-on', { align: 'middle' });
+      }
+      sc.lift = 0;
+      s += obj('pc', 'pc', g);
+    } else {
+      s += '<g class="iobj" data-act="deployPc">' + sc.ring(pcX, 0, 0, pcW, D, 'ighost') +
+        sc.label(pcX, D / 2, 0, pcW, 3, 'Prism Central not deployed', 'top', 't-ghost', { max: 14, align: 'middle' }) +
+        sc.label(pcX, D / 2 + 3, 0, pcW, 3, 'Click to deploy it on this cluster', 'top', 't-ghost', { align: 'middle' }) + '</g>';
+    }
+
+    // front row: out-of-band network, updates and proxy
+    const fw = (pcW - BG) / 2;
+    s += line([[peW / 2, D], [peW / 2, frontY]], 'k-oob');
+    if (up) [0, 1].forEach((i) => { const x = pcX + fw / 2 + i * (fw + BG); s += line([[x, D], [x, frontY]], 'k-out'); });
+    s += obj('netcfg', 'ipmi', sc.box(0, frontY, 0, peW, BD, PH, 'm-oob') + face(0, frontY + BD, 0, peW, PH, ['Out-of-band: IPMI on VLAN ' + lab.network.ipmiVlan, 'IPMI on VLAN ' + lab.network.ipmiVlan], [['BMC consoles used by Foundation and for recovery', 'BMC consoles for Foundation and recovery', 'BMC consoles']], 't-on'));
+    [['lcmSource', 'LCM updates', sv.lcmSource], ['proxy', 'HTTP proxy', sv.proxy]].forEach((v, i) => {
+      const x = pcX + i * (fw + BG);
+      s += obj('service', v[0], sc.box(x, frontY, 0, fw, BD, BH, 'm-svc') + face(x, frontY + BD, 0, fw, BH, v[1], lines(v[2])));
+    });
+
+    const lg = (k, t) => `<span><i class="lg-line ${k}"></i>${t}</span>`;
+    const legend = '<div class="ilegend">' + lg('k-core', up ? 'DNS and NTP, used by both' : 'DNS and NTP') +
+      (up || dirBoth ? lg('k-dir', 'Active Directory sign-in' + (dirBoth ? ', both' : ', Prism Central only')) : '') +
+      (up ? lg('k-reg', 'Cluster registered to Prism Central, TCP 9440') + lg('k-out', 'Email, logs and updates') : '') + lg('k-oob', 'Out-of-band') + '</div>';
+
+    // the full values, never shortened
+    const row = (k, v, svc) => `<div class="mrow${svc ? ' obj' : ''}"${svc ? ` data-type="${svc[0]}" data-id="${svc[1]}"` : ''}><dt>${esc(k)}</dt><dd>${esc(v == null || v === '' ? 'Not set' : v)}</dd></div>`;
+    const card = (title, body, attr) => `<div class="card mcard${attr ? ' obj' : ''}"${attr || ''}><h3>${esc(title)}</h3><dl>${body}</dl></div>`;
+    const c = lab.cluster, list = (v) => [].concat(v || []).join(', ');
+    const cards = '<div class="mcards">' +
+      card('Prism Element: ' + c.name, row('Cluster virtual IP', c.vip) + row('Data services IP (iSCSI)', c.dsip) + row('Software', c.aos) + row('Redundancy factor', 'RF' + c.rf + ' (FT' + ctx.ft() + ')') +
+        row('Sign-in', c.peAuth !== 'Directory users allowed' ? 'Local admin only' : 'Local + directory users'), ' data-type="cluster" data-id="cluster"') +
+      (up ? card('Prism Central: ' + pc.name, row('Deployment', (ctx.pcScale() ? 'Scale-out, 3 VMs' : 'Single VM') + ', ' + pc.size) + row(ctx.pcScale() ? 'Virtual IP' : 'IP', ctx.pcScale() ? pc.vip : pc.ip) + row('FQDN', pc.fqdn) +
+        row('Runs on', ctx.pcHosts().map((h) => (nodes.find((nd) => nd.id === h) || {}).name || 'unassigned').join(', ')) +
+        row(ctx.pcScale() ? 'Size per VM' : 'Size', pc.vcpu + ' vCPU, ' + pc.ramGB + ' GB memory, ' + pc.diskGB + ' GB disk') + row('Directory sign-in', 'Active Directory'), ' data-type="pc" data-id="pc"') : '') +
+      card('Infrastructure services', row('DNS', list(sv.dns), ['service', 'dns']) + row('NTP', list(sv.ntp), ['service', 'ntp']) + row('Directory', sv.directory, ['service', 'directory']) + row('SMTP', sv.smtp, ['service', 'smtp']) +
+        row('Syslog', sv.syslog, ['service', 'syslog']) + row('LCM updates', sv.lcmSource, ['service', 'lcmSource']) + row('HTTP proxy', sv.proxy, ['service', 'proxy'])) + '</div>';
+
+    return head(ctx, 'Management view', `Prism Element runs inside the cluster on the CVMs and manages one cluster. Prism Central is a separate VM that registers one or more clusters for central management, LCM, reporting, categories, policies and add-on services. ${dirBoth ? 'Active Directory is connected to both Prism Central and Prism Element.' : 'Active Directory is connected only to Prism Central, so directory users sign in there and Prism Element keeps only its local admin account.'} Both depend on DNS and NTP being correct before cluster creation. Click any object to edit it.`) +
+      `<div class="iso-wrap">${sc.wrap(s, 26)}</div>` + legend + cards;
+  }
+
   /* ---------- tutorial: RF2 write path ---------- */
   const TOURS = {
     write: {
@@ -325,6 +435,7 @@
 
   window.NBL_ISO = {
     overview,
+    management,
     tour: tourView,
     setStep: (k) => { tour.step = Math.max(0, Math.min(TOURS[tour.id].steps.length - 1, k)); },
     step: () => tour.step
