@@ -6,17 +6,36 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const r1 = (n) => Math.round(n * 10) / 10;
 
+  /* ---------- text fitting ---------- */
+  const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif'; // same stack as svg.iso
+  const pen = document.createElement('canvas').getContext('2d');
+  const textW = (str, size, weight) => { pen.font = `${weight || 600} 100px ${FONT}`; return pen.measureText(str).width * size / 100 + str.length * 0.2; };
+
+  /* Largest size (up to max) at which one of the candidate strings fits in w x h px.
+     Candidates go from most to least detailed. If none fits at the minimum size, the last one is shortened. */
+  function fitText(cands, w, h, max, min, weight) {
+    const cap = Math.min(max, h / 1.16); // cap height plus room for descenders
+    for (const str of cands) {
+      const size = Math.min(cap, cap * w / textW(str, cap, weight));
+      if (size >= Math.min(min, cap)) return { str, size: Math.floor(size * 10) / 10 };
+    }
+    const size = Math.min(cap, min);
+    let str = cands[cands.length - 1];
+    while (str.length > 1 && textW(str + '…', size, weight) > w) str = str.slice(0, -1);
+    return { str: str.trim() + '…', size: Math.floor(size * 10) / 10 };
+  }
+
   /* ---------- engine ---------- */
   function Scene(k) {
     const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    const P = (x, y, z) => {
-      const p = [r1((x - y) * C * k), r1((x + y) * S * k - z * k)];
+    const grow = (p) => {
       if (p[0] < b.x0) b.x0 = p[0]; if (p[0] > b.x1) b.x1 = p[0];
       if (p[1] < b.y0) b.y0 = p[1]; if (p[1] > b.y1) b.y1 = p[1];
       return p;
     };
+    const P = (x, y, z) => grow([r1((x - y) * C * k), r1((x + y) * S * k - (z + self.lift) * k)]);
     const poly = (pts, cls) => `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" class="${cls}"/>`;
-    const self = { k, P, b };
+    const self = { k, P, b, lift: 0 }; // lift: height added to everything drawn, for objects standing on a slab
 
     /* Box with three visible faces: top, front-left (y = y+d) and front-right (x = x+w). */
     self.box = (x, y, z, w, d, h, mat) =>
@@ -27,34 +46,43 @@
     /* Outline of a floor rectangle (used for "not deployed" ghosts and focus rings). */
     self.ring = (x, y, z, w, d, cls) => poly([P(x, y, z), P(x + w, y, z), P(x + w, y + d, z), P(x, y + d, z)], cls);
 
-    /* Text laid on a plane. face: 'top' (floor, reads along +x), 'left' (front-left face), 'right' (front-right face). */
-    self.text = (x, y, z, str, face, cls, size) => {
-      const p = P(x, y, z);
+    /* Text fitted inside a face. (x, y, z) is the face's bottom-left corner as you read it, w and h its size in world units.
+       face: 'top' (reads along +x), 'left' (front-left face), 'right' (front-right face).
+       str: one string, or a list from most to least detailed. o: { max, min, align: 'start' | 'middle' } */
+    self.label = (x, y, z, w, h, str, face, cls, o) => {
+      o = o || {};
+      const p = P(x, y, z), padX = 6, padY = 2, cands = [].concat(str).map((t) => String(t == null ? '' : t));
       const m = face === 'top' ? [C, S, -C, S] : face === 'right' ? [C, -S, 0, 1] : [C, S, 0, 1];
-      return `<text transform="matrix(${m.join(',')},${p[0]},${p[1]})" class="it ${cls || ''}" font-size="${size || 11}">${esc(str)}</text>`;
+      const f = fitText(cands, w * k - padX * 2, h * k - padY * 2, o.max || 11, o.min || 8);
+      const mid = o.align === 'middle';
+      return `<text transform="matrix(${m.join(',')},${p[0]},${p[1]})" x="${r1(mid ? w * k / 2 : padX)}" y="${r1(-h * k / 2 + f.size * 0.36)}"` +
+        `${mid ? ' text-anchor="middle"' : ''} class="it ${cls || ''}" style="font-size:${f.size}px">${esc(f.str)}</text>`;
     };
 
-    /* A standing figure (CVM, VM, PC) like a game piece. */
+    /* A standing figure (CVM, VM, PC) like a game piece. The body is sized so its label fits inside. */
     self.pawn = (x, y, z, mat, label, scale) => {
-      const s = (scale || 1) * k / 7;
-      const p = P(x, y, z), rr = 6.5 * s, hb = 15 * s, hr = 5 * s;
+      const s = (scale || 1) * k / 9;
+      const p = P(x, y, z), size = r1(9.5 * s), hb = r1(17 * s), hr = r1(5.6 * s);
+      const rr = r1(Math.max(textW(label, size, 700) / 2 + 3 * s, 8 * s)), ry = r1(Math.min(rr / 2, 5.5 * s));
       const cx = p[0], cy = p[1];
+      grow([cx, cy - hb - hr * 2]);
       return `<g class="pawn ${mat}">` +
-        `<ellipse cx="${cx}" cy="${cy}" rx="${r1(rr + 1.5 * s)}" ry="${r1((rr + 1.5 * s) / 2)}" class="pw-base"/>` +
-        `<path d="M${r1(cx - rr)},${cy} L${r1(cx - rr)},${r1(cy - hb)} A${rr},${r1(rr / 2)} 0 0 1 ${r1(cx + rr)},${r1(cy - hb)} L${r1(cx + rr)},${cy} A${rr},${r1(rr / 2)} 0 0 1 ${r1(cx - rr)},${cy} Z" class="pw-body"/>` +
-        `<ellipse cx="${cx}" cy="${r1(cy - hb)}" rx="${rr}" ry="${r1(rr / 2)}" class="pw-top"/>` +
-        `<circle cx="${cx}" cy="${r1(cy - hb - hr * 1.05)}" r="${r1(hr)}" class="pw-head"/>` +
-        (label ? `<text x="${cx}" y="${r1(cy - hb * 0.32)}" class="pw-lbl" font-size="${r1(Math.min(6.4 * s, (rr * 2 - 2) / (label.length * 0.66)))}" text-anchor="middle">${esc(label)}</text>` : '') +
-        '</g>';
+        `<ellipse cx="${cx}" cy="${cy}" rx="${r1(rr + 1.5 * s)}" ry="${r1(ry + 0.8 * s)}" class="pw-base"/>` +
+        `<path d="M${r1(cx - rr)},${cy} L${r1(cx - rr)},${r1(cy - hb)} A${rr},${ry} 0 0 1 ${r1(cx + rr)},${r1(cy - hb)} L${r1(cx + rr)},${cy} A${rr},${ry} 0 0 1 ${r1(cx - rr)},${cy} Z" class="pw-body"/>` +
+        `<ellipse cx="${cx}" cy="${r1(cy - hb)}" rx="${rr}" ry="${ry}" class="pw-top"/>` +
+        `<circle cx="${cx}" cy="${r1(cy - hb - hr * 0.8)}" r="${hr}" class="pw-head"/>` +
+        `<text x="${cx}" y="${r1(cy - hb / 2 + ry * 0.8 + size * 0.36)}" class="pw-lbl" style="font-size:${size}px" text-anchor="middle">${esc(label)}</text></g>`;
     };
 
-    /* Upright label (always readable) at a world point, with a short leader. */
-    self.tag = (x, y, z, str, cls, dy) => {
-      const p = P(x, y, z), w = str.length * 6.4 + 14, up = dy == null ? 22 : dy;
-      const tx = p[0], ty = p[1] - up;
-      return `<g class="itag ${cls || ''}"><line x1="${p[0]}" y1="${p[1]}" x2="${tx}" y2="${ty + 9}" class="itag-l"/>` +
-        `<rect x="${r1(tx - w / 2)}" y="${r1(ty - 9)}" width="${r1(w)}" height="18" rx="9" class="itag-r"/>` +
-        `<text x="${tx}" y="${r1(ty + 4)}" text-anchor="middle" class="itag-t">${esc(str)}</text></g>`;
+    /* Upright callout in clear space above a world point, with a leader down to it.
+       side: which way the pill extends from the leader, -1 left or 1 right, so it stays off the objects. */
+    self.tag = (x, y, z, str, cls, up, side) => {
+      const p = P(x, y, z), w = textW(str, 11) + 22, ty = p[1] - up;
+      const x0 = side < 0 ? p[0] - w + 14 : p[0] - 14;
+      grow([x0, ty - 10]); grow([x0 + w, ty + 10]);
+      return `<g class="itag ${cls || ''}"><line x1="${p[0]}" y1="${p[1]}" x2="${p[0]}" y2="${r1(ty + 10)}" class="itag-l"/>` +
+        `<rect x="${r1(x0)}" y="${r1(ty - 10)}" width="${r1(w)}" height="20" rx="10" class="itag-r"/>` +
+        `<text x="${r1(x0 + w / 2)}" y="${r1(ty + 4)}" text-anchor="middle" class="itag-t">${esc(str)}</text></g>`;
     };
 
     /* Path through world points. */
@@ -65,9 +93,8 @@
       const x = b.x0 - pad, y = b.y0 - pad, w = b.x1 - b.x0 + pad * 2, h = b.y1 - b.y0 + pad * 2;
       return `<svg class="iso ${cls || ''}" viewBox="${r1(x)} ${r1(y)} ${r1(w)} ${r1(h)}" role="img">` +
         '<defs>' +
-        '<marker id="iarrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="iarrow"/></marker>' +
-        '<marker id="iarrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="iarrow-ok"/></marker>' +
-        '<pattern id="igrid" width="28" height="16.17" patternUnits="userSpaceOnUse" patternTransform="skewX(-60)"><path d="M28 0H0V16.17" class="igrid"/></pattern>' +
+        '<marker id="iarrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="iarrow"/></marker>' +
+        '<marker id="iarrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="iarrow-ok"/></marker>' +
         '</defs>' +
         `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(w)}" height="${r1(h)}" class="iso-bg"/>` + body + '</svg>';
     };
@@ -80,8 +107,9 @@
     const { x, y, w, d, h } = o;
     let s = `<g class="iobj${o.cls ? ' ' + o.cls : ''}"${o.attr || ''}>`;
     s += sc.box(x, y, 0, w, d, h, 'm-node' + (o.down ? ' is-down' : ''));
-    s += sc.text(x + 0.8, y + d, h - 1.15, o.name, 'left', 't-face', 10);
-    if (o.sub) s += sc.text(x + w, y + d - 0.6, h - 1.2, o.sub, 'right', 't-face t-dim', 7.5);
+    // the bottom of both faces can sit behind the next node, so labels use the part above it
+    s += sc.label(x, y + d, 0.9, w, h - 0.9, o.name, 'left', 't-face', { max: 13 });
+    if (o.sub) s += sc.label(x + w, y + d, 0.9, d, h - 0.9, o.sub, 'right', 't-face t-dim', { max: 11 });
     // drive strip on the top front edge
     const n = Math.min(o.drives || 0, 8), dw = (w - 1.2) / Math.max(n, 1);
     for (let i = 0; i < n; i++) s += sc.box(x + 0.6 + i * dw + 0.12, y + d - 2.1, h, dw - 0.24, 1.6, 0.35, 'm-drive' + (o.hlDrive === i ? ' hl' : ''));
@@ -93,25 +121,22 @@
   function overview(ctx) {
     const lab = ctx.lab, nodes = lab.nodes, n = nodes.length;
     const sc = Scene(9);
-    const W = 12, D = 11, H = 3.6, G = 3;
+    const W = 13, D = 12, H = 4.2, G = 3, GR = 6; // the row gap keeps figures in front from covering the names behind
     const cols = Math.max(n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 4, 1), rows = Math.max(Math.ceil(n / cols), 1);
-    const pw = cols * (W + G) - G + 6, pd = rows * (D + G) - G + 7;
-    const zTop = 3.4; // top of the storage-pool slab plus cluster slab
+    const pw = cols * (W + G) - G + 6, pd = rows * (D + GR) - GR + 7;
+    const poolH = 2, baseH = 2.2, zTop = poolH + baseH; // top of the storage-pool slab plus cluster slab
     let s = '';
-
-    // floor grid behind everything
-    s += sc.ring(-10, -18, 0, pw + 40, pd + 34, 'ifloor');
 
     if (!n) {
       s += sc.ring(0, 0, 0, 40, 20, 'ighost');
-      s += sc.text(3, 12, 0, 'Empty lab: add nodes from the menu', 'top', 't-ghost', 13);
+      s += sc.label(0, 13, 0, 40, 6, 'Empty lab: add nodes from the menu', 'top', 't-ghost', { max: 16, align: 'middle' });
       return head(ctx, 'Cluster at a glance', 'An isometric view of the cluster. Add nodes to build it.') + sc.wrap(s, 30);
     }
 
     // switches behind the cluster, raised, with uplinks to every node
-    const swY = { torA: -13, torB: -8 }, swZ = 10, swD = 2.8, swH = 2.4;
+    const swY = { torA: -13, torB: -8 }, swZ = 11, swD = 2.8, swH = 2.4;
     const tor = (id) => lab.switches.find((x) => x.id === id);
-    const nodeXY = (i) => { const r = Math.floor(i / cols), c = i % cols; return [3 + c * (W + G), 3.5 + r * (D + G)]; };
+    const nodeXY = (i) => { const r = Math.floor(i / cols), c = i % cols; return [3 + c * (W + G), 3.5 + r * (D + GR)]; };
     ['torA', 'torB'].forEach((id, k) => {
       const sw = tor(id); if (!sw) return;
       const y0 = swY[id], down = ctx.fail && ctx.fail.tors.has(id);
@@ -121,62 +146,65 @@
         s += sc.path([[cx, nodeXY(i)[1], zTop + 1.6], [cx, y0 + swD / 2, zTop + 1.6], [cx, y0 + swD / 2, swZ]], 'icable c-' + (k ? 'b' : 'a') + (down ? ' is-down' : ''));
       });
       s += `<g class="iobj" data-type="switch" data-id="${id}">` + sc.box(1, y0, swZ, pw - 2, swD, swH, 'm-switch' + (down ? ' is-down' : '')) +
-        sc.text(2, y0 + swD, swZ + 0.7, sw.name, 'left', 't-face t-inv', 10) + '</g>';
+        sc.label(1, y0 + swD, swZ + 0.2, pw - 2, swH - 0.2, sw.name, 'left', 't-face t-inv', { max: 12 }) + '</g>';
     });
 
     // storage pool slab under the cluster slab: the pool spans every node
-    s += `<g class="iobj" data-type="pool" data-id="pool">` + sc.box(-0.6, -0.6, 0, pw + 1.2, pd + 1.2, 1.5, 'm-pool') +
-      sc.text(0.6, pd + 0.6, 0.35, 'Storage pool: ' + lab.storage.poolName, 'left', 't-face t-inv', 9) + '</g>';
-    s += `<g class="iobj" data-type="cluster" data-id="cluster">` + sc.box(0, 0, 1.5, pw, pd, 1.9, 'm-base') +
-      sc.text(0.8, pd, 1.95, lab.cluster.name + ' cluster, ' + lab.cluster.hypervisor + ', RF' + lab.cluster.rf, 'left', 't-face', 9) + '</g>';
+    const ctrs = lab.storage.containers.length + ' container' + (lab.storage.containers.length === 1 ? '' : 's');
+    s += `<g class="iobj" data-type="pool" data-id="pool">` + sc.box(-0.6, -0.6, 0, pw + 1.2, pd + 1.2, poolH, 'm-pool') +
+      sc.label(-0.6, pd + 0.6, 0, pw + 1.2, poolH, ['Storage pool: ' + lab.storage.poolName + ', ' + ctrs, 'Storage pool: ' + lab.storage.poolName, lab.storage.poolName], 'left', 't-face t-inv') + '</g>';
+    s += `<g class="iobj" data-type="cluster" data-id="cluster">` + sc.box(0, 0, poolH, pw, pd, baseH, 'm-base') +
+      sc.label(0, pd, poolH, pw, baseH, [lab.cluster.name + ' cluster, ' + lab.cluster.hypervisor + ', RF' + lab.cluster.rf, lab.cluster.name + ', RF' + lab.cluster.rf, lab.cluster.name], 'left', 't-face') + '</g>';
 
     // nodes back to front so nearer blocks cover farther ones
     const order = nodes.map((nd, i) => i).sort((a, b) => { const pa = nodeXY(a), pb = nodeXY(b); return (pa[0] + pa[1]) - (pb[0] + pb[1]); });
     const drives = ctx.nodeDrives();
     order.forEach((i) => {
       const nd = nodes[i], [x, y] = nodeXY(i), down = ctx.fail && ctx.fail.nodes.has(nd.id);
-      s += `<g transform="translate(0,${r1(-zTop * sc.k)})">`;
+      sc.lift = zTop;
       s += nodeBlock(sc, { x, y, w: W, d: D, h: H, name: nd.name, sub: nd.hostIp, drives, down, attr: ` data-type="node" data-id="${esc(nd.id)}"` });
       // CVM figure
       const cvmDown = down || (ctx.fail && ctx.fail.cvms.has(nd.id));
-      s += `<g class="iobj" data-type="cvm" data-id="${esc(nd.id)}">` + sc.pawn(x + 3, y + 5, H, 'm-cvm' + (cvmDown ? ' is-down' : ''), 'CVM', 1.2) + '</g>';
-      // VM figures (up to 4) and an overflow tag
+      s += `<g class="iobj" data-type="cvm" data-id="${esc(nd.id)}">` + sc.pawn(x + 2.6, y + 6.2, H, 'm-cvm' + (cvmDown ? ' is-down' : ''), 'CVM', 1.1) + '</g>';
+      // VM figures: up to 4, or 3 and a figure that counts the rest
       const vms = ctx.vmsOn(nd.id).slice();
       if (ctx.pcOn(nd.id)) vms.unshift({ id: 'pc', name: 'PC', pc: true });
-      vms.slice(0, 4).forEach((v, j) => {
-        const vx = x + 6.4 + (j % 2) * 3.2, vy = y + 2.4 + Math.floor(j / 2) * 3.6;
-        s += `<g class="iobj" data-type="${v.pc ? 'pc' : 'vm'}" data-id="${esc(v.id)}"><title>${esc(v.name)}</title>` + sc.pawn(vx, vy, H, v.pc ? 'm-pcvm' : 'm-vm', v.pc ? 'PC' : 'VM', 0.9) + '</g>';
+      const shown = vms.length > 4 ? 3 : vms.length;
+      const spot = (j) => [x + 6.9 + (j % 2) * 3.7, y + 2.3 + Math.floor(j / 2) * 4.2];
+      vms.slice(0, shown).forEach((v, j) => {
+        const q = spot(j);
+        s += `<g class="iobj" data-type="${v.pc ? 'pc' : 'vm'}" data-id="${esc(v.id)}"><title>${esc(v.name)}</title>` + sc.pawn(q[0], q[1], H, v.pc ? 'm-pcvm' : 'm-vm', v.pc ? 'PC' : 'VM') + '</g>';
       });
-      if (vms.length > 4) s += sc.tag(x + W - 1, y + 1, H, '+' + (vms.length - 4) + ' VMs', 'small', 16);
-      s += '</g>';
+      if (vms.length > shown) {
+        const q = spot(3);
+        s += `<g><title>${esc(vms.slice(shown).map((v) => v.name).join(', '))}</title>` + sc.pawn(q[0], q[1], H, 'm-vm', '+' + (vms.length - shown)) + '</g>';
+      }
+      sc.lift = 0;
     });
 
     // Prism Central island and directory to the right
-    const px = pw + 9, py = Math.max(pd / 2 - 9, 0);
+    const px = pw + 15, py = Math.max(pd / 2 - 9, 0);
     if (ctx.pcUp()) {
       s += sc.path([[pw, py + 7, 2.5], [px, py + 7, 2.5]], 'ilink');
       s += sc.box(px, py, 0, 16, 18, 1.5, 'm-base');
-      s += `<g class="iobj" data-type="pc" data-id="pc">` + sc.box(px + 3.5, py + 3, 1.5, 8, 8, 8, 'm-pc') +
-        sc.box(px + 3, py + 2.5, 9.5, 9, 9, 1.4, 'm-pccap') +
-        sc.text(px + 4.2, py + 11, 6.6, 'Prism', 'left', 't-face t-inv', 10) + sc.text(px + 4.2, py + 11, 4.9, 'Central', 'left', 't-face t-inv', 10) +
-        sc.text(px + 11.5, py + 10.2, 6.4, 'PC VM', 'right', 't-face t-inv', 8) + sc.text(px + 11.5, py + 10.2, 5, lab.pc.ip, 'right', 't-face t-inv', 7) + '</g>';
-      s += sc.tag(px + 7.5, py + 7, 11, lab.pc.name || 'Prism Central', 'small', 18);
+      s += `<g class="iobj" data-type="pc" data-id="pc">` + sc.box(px + 3, py + 4, 1.5, 10, 10, 8, 'm-pc') +
+        sc.box(px + 2.5, py + 3.5, 9.5, 11, 11, 1.6, 'm-pccap') +
+        sc.label(px + 2.5, py + 11, 11.1, 11, 4, lab.pc.name || 'Prism Central', 'top', 't-face', { max: 14, align: 'middle' }) +
+        sc.label(px + 3, py + 14, 5, 10, 2.4, 'Prism', 'left', 't-face t-inv', { max: 13 }) + sc.label(px + 3, py + 14, 2.8, 10, 2.4, 'Central', 'left', 't-face t-inv', { max: 13 }) +
+        sc.label(px + 13, py + 14, 5, 10, 2.4, 'PC VM', 'right', 't-face t-inv', { max: 13 }) + sc.label(px + 13, py + 14, 2.8, 10, 2.4, lab.pc.ip, 'right', 't-face t-inv') + '</g>';
       s += sc.path([[px + 8, py + 24, 1.5], [px + 8, py + 18, 1.5]], 'ilink ok');
       s += `<g class="iobj" data-type="service" data-id="directory">` + sc.box(px + 5.5, py + 24, 0, 5, 4, 3.4, 'm-ad') +
-        sc.text(px + 6.2, py + 28, 1.2, 'AD', 'left', 't-face', 10) + '</g>';
-      s += sc.tag(px + 8, py + 28, 0, (lab.services.directoryTarget || 'Prism Central only') === 'Prism Central only' ? 'Directory: Prism Central only' : 'Directory: PE and PC', 'small', -26);
-      s += sc.tag(pw + 4.5, py + 7, 2.5, 'HTTPS 9440', 'small', 16);
+        sc.label(px + 5.5, py + 28, 0, 5, 3.4, 'AD', 'left', 't-face', { max: 13, align: 'middle' }) + '</g>';
     } else {
       s += sc.ring(px, py, 0, 16, 18, 'ighost');
-      s += sc.text(px + 2, py + 6, 0, 'Prism Central', 'top', 't-ghost', 11);
-      s += sc.text(px + 2, py + 9.5, 0, 'not deployed', 'top', 't-ghost', 11);
+      s += sc.label(px, py + 9, 0, 16, 3, 'Prism Central', 'top', 't-ghost', { max: 13, align: 'middle' });
+      s += sc.label(px, py + 12, 0, 16, 3, 'not deployed', 'top', 't-ghost', { max: 13, align: 'middle' });
     }
 
-    // readable callouts
-    s += sc.tag(pw - 4, swY.torA + swD / 2, swZ + swH, 'Uplinks: ' + lab.network.bondMode + ' bond', 'small', 20);
-    s += sc.tag(pw * 0.8, pd + 0.6, 0.4, lab.storage.containers.length + ' container' + (lab.storage.containers.length === 1 ? '' : 's') + ' on the pool', 'small', -30);
-
-    const legend = '<div class="ilegend"><span><i class="lg-cvm"></i>CVM</span><span><i class="lg-vm"></i>VM</span><span><i class="lg-pc"></i>Prism Central VM</span><span><i class="lg-drive"></i>Data drive</span><span><i class="lg-a"></i>TOR-A uplink</span><span><i class="lg-b"></i>TOR-B uplink</span></div>';
+    const legend = '<div class="ilegend"><span><i class="lg-cvm"></i>CVM</span><span><i class="lg-vm"></i>VM</span><span><i class="lg-pc"></i>Prism Central VM</span><span><i class="lg-drive"></i>Data drive</span><span><i class="lg-a"></i>TOR-A uplink</span><span><i class="lg-b"></i>TOR-B uplink</span>' +
+      `<span>Uplink bond: ${esc(lab.network.bondMode)}</span>` +
+      (ctx.pcUp() ? '<span><i class="lg-link"></i>Prism Central to cluster, HTTPS 9440</span>' +
+        `<span><i class="lg-link ok"></i>${(lab.services.directoryTarget || 'Prism Central only') === 'Prism Central only' ? 'Directory: Prism Central only' : 'Directory: PE and PC'}</span>` : '') + '</div>';
     return head(ctx, 'Cluster at a glance', 'An isometric picture of the whole lab: nodes on a shared storage pool, uplinks to both top-of-rack switches, and Prism Central managing the cluster. Click any object to edit it.') +
       `<div class="iso-wrap">${sc.wrap(s, 26)}</div>` + legend;
   }
@@ -212,68 +240,65 @@
 
   function tourScene(ctx, step) {
     const lab = ctx.lab, nodes = lab.nodes;
-    const sc = Scene(8);
-    const W = 12, D = 11, H = 3.4, G = 4;
+    const sc = Scene(9);
+    const W = 15.6, D = 12, H = 4.2, G = 3;
     const rf = Math.max(2, Math.min(3, Number(lab.cluster.rf) || 2));
     const count = rf === 3 ? 5 : 3;
     const names = Array.from({ length: count }, (_, i) => (nodes[i] && nodes[i].name) || 'NTX-N' + (i + 1));
     const nx = (i) => i * (W + G);
     const pw = count * (W + G) - G;
     let s = '';
-    s += sc.ring(-8, -8, 0, pw + 16, D + 18, 'ifloor');
-    s += sc.box(-2, -2, 0, pw + 4, D + 4, 1, 'm-base');
-    s += sc.text(-1.2, D + 2, 0.15, 'Distributed storage fabric, RF' + rf, 'left', 't-face', 8);
+    const z0 = 2;
+    s += sc.box(-2, -2, 0, pw + 4, D + 4, z0, 'm-base');
+    s += sc.label(-2, D + 2, 0, pw + 4, z0, 'Distributed storage fabric, RF' + rf, 'left', 't-face');
 
-    const z0 = 1;
-    const tile = (i, kind) => kind === 'op' ? [nx(i) + 6.6, 1.6, 4.2, 3.4] : [nx(i) + 6.6, 5.8, 4.2, 3.6];
+    /* Layout on top of each node: CVM at the back and VM at the front on the left, OpLog and extent store tiles on the right.
+       The lanes between them are kept free for the flow arrows, so no arrow runs over a label. */
+    const TX = 8.2, TW = 7, TD = 3.6, opY = 1, exY = 7.4, low = 0.5, high = 1.7;
+    const cvmAt = [2.6, 2.8], vmPos = [2.6, 8.8];
     const replicas = rf === 3 ? [1, 2] : [1];
-    names.forEach((nm, i) => {
-      s += `<g transform="translate(0,${r1(-z0 * sc.k)})">`;
-      s += nodeBlock(sc, { x: nx(i), y: 0, w: W, d: D, h: H, name: nm, drives: 0, down: step === 5 && i === 0 });
-      // OpLog and extent store tiles
-      const op = tile(i, 'op'), ex = tile(i, 'ex');
-      const opOn = (step >= 2 && i === 0) || (step >= 3 && replicas.includes(i));
-      const exOn = step >= 5 && (i === 0 || replicas.includes(i));
-      s += sc.box(op[0], op[1], H, op[2], op[3], 0.5 + (opOn && step < 5 ? 0.9 : 0), 'm-oplog' + (opOn ? ' hl' : '') + (step === 5 ? ' dim' : ''));
-
-      s += sc.box(ex[0], ex[1], H, ex[2], ex[3], 0.5 + (exOn ? 1.2 : 0), 'm-extent' + (exOn ? ' hl' : ''));
-
-      s += sc.text(op[0] + 0.6, op[1] + 2.3, H + 0.5 + (opOn && step < 5 ? 0.9 : 0), 'OpLog', 'top', 't-face', 6.5);
-      s += sc.text(ex[0] + 0.6, ex[1] + 2.4, H + 0.5 + (exOn ? 1.2 : 0), 'Extent', 'top', 't-face', 6.5);
-      // CVM
-      const cvmHl = (step === 1 && i === 0) || (step === 2 && i === 0) || (step === 3 && (i === 0 || replicas.includes(i))) || (step === 4 && (i === 0 || replicas.includes(i)));
-      s += sc.pawn(nx(i) + 3, 6.2, H, 'm-cvm' + (cvmHl ? ' hl' : '') + (step === 5 && i === 0 ? ' is-down' : ''), 'CVM', 1.15);
-      s += '</g>';
-    });
-    // the VM on node 1, or restarted on node 2 in the last step
+    const copyOf = (i) => (i === 0 ? 1 : replicas.indexOf(i) + 2);
     const vmName = (lab.vms[0] && lab.vms[0].name) || 'VM-01';
-    const vmAt = step === 5 ? 1 : 0;
-    s += `<g transform="translate(0,${r1(-z0 * sc.k)})">` + sc.pawn(nx(vmAt) + 3.2, 2.2, H, 'm-vm' + (step === 0 ? ' hl' : ''), 'VM', 0.95) + '</g>';
-
-    // flows (world coordinates include z0 offset)
-    const zz = H + z0;
-    const cvmP = (i) => [nx(i) + 3, 6.2, zz + 2.2];
-    const vmP = [nx(0) + 3.2, 2.2, zz + 1.6];
-    const opP = (i) => [nx(i) + 8.7, 3.3, zz + 1.6];
-    const exP = (i) => [nx(i) + 8.7, 7.6, zz + 1.4];
-    const arc = (a, b, lift) => [a, [a[0], a[1], a[2] + lift], [b[0], b[1], b[2] + lift], b];
-    if (step === 0) s += sc.tag(vmP[0], vmP[1], vmP[2] + 1.5, 'write(' + vmName + ')', 'hl', 24);
-    if (step === 1) s += sc.path([vmP, [vmP[0], vmP[1] + 2, vmP[2]], [cvmP(0)[0], cvmP(0)[1] - 1.4, cvmP(0)[2]]], 'iflow', 'iarrow');
-    if (step === 2) s += sc.path(arc(cvmP(0), opP(0), 3), 'iflow', 'iarrow') + sc.tag(opP(0)[0], opP(0)[1], opP(0)[2] + 1, 'Copy 1', 'hl', 26);
-    if (step === 3) replicas.forEach((r, j) => {
-      s += sc.path(arc(cvmP(0), cvmP(r), 7 + j * 3), 'iflow', 'iarrow') + sc.path(arc(cvmP(r), opP(r), 3), 'iflow', 'iarrow');
-      s += sc.tag(opP(r)[0], opP(r)[1], opP(r)[2] + 1, 'Copy ' + (j + 2), 'hl', 26);
+    const vmAt = step === 5 ? 1 : 0; // restarted on node 2 in the last step
+    sc.lift = z0;
+    names.forEach((nm, i) => {
+      s += nodeBlock(sc, { x: nx(i), y: 0, w: W, d: D, h: H, name: nm, drives: 0, down: step === 5 && i === 0 });
+      const has = i === 0 || replicas.includes(i);
+      const opOn = (step >= 2 && i === 0) || (step >= 3 && has);
+      const exOn = step >= 5 && has;
+      const tile = (y, mat, name, on, up) => {
+        const h = up ? high : low, x = nx(i) + TX;
+        return sc.box(x, y, H, TW, TD, h, mat + (on ? ' hl' : '')) + sc.label(x, y + TD, H + h, TW, TD, name, 'top', 't-face', { max: 13, align: 'middle' }) +
+          (up ? sc.label(x, y + TD, H, TW, h, 'Copy ' + copyOf(i), 'left', 't-face', { align: 'middle' }) : '');
+      };
+      s += tile(opY, 'm-oplog' + (step === 5 ? ' dim' : ''), 'OpLog', opOn, opOn && step < 5);
+      s += tile(exY, 'm-extent', 'Extent', exOn, exOn);
+      const cvmHl = (i === 0 && step >= 1 && step <= 4) || (has && (step === 3 || step === 4));
+      s += sc.pawn(nx(i) + cvmAt[0], cvmAt[1], H, 'm-cvm' + (cvmHl ? ' hl' : '') + (step === 5 && i === 0 ? ' is-down' : ''), 'CVM', 1.1);
+      if (i === vmAt) s += sc.pawn(nx(i) + vmPos[0], vmPos[1], H, 'm-vm' + (step === 0 ? ' hl' : ''), 'VM', 1.1);
     });
+
+    // flows: short hops run on top of the node, node to node traffic goes over the back
+    const zf = H + 0.1, headZ = H + 3.6;
+    const toCvm = [[vmPos[0], vmPos[1] - 1.9, zf], [cvmAt[0], cvmAt[1] + 1.9, zf]];
+    const toOplog = (i) => sc.path([[nx(i) + cvmAt[0] + 1.9, cvmAt[1], zf], [nx(i) + TX - 2.1, cvmAt[1], zf]], 'iflow', 'iarrow');
+    const hop = (a, b, j) => { const z = headZ + 2.4 + j * 2.4; return [[a, headZ], [a, z], [b, z], [b, headZ]].map((q) => [nx(q[0]) + cvmAt[0], cvmAt[1], q[1]]); };
+    const vmHead = H + 3.4;
+    if (step === 0) s += sc.tag(nx(0) + vmPos[0], vmPos[1], vmHead, 'write(' + vmName + ')', 'hl', 62, -1);
+    if (step === 1) s += sc.path(toCvm, 'iflow', 'iarrow');
+    if (step === 2) s += toOplog(0);
+    if (step === 3) replicas.forEach((r, j) => { s += sc.path(hop(0, r, j), 'iflow', 'iarrow') + toOplog(r); });
     if (step === 4) {
-      replicas.forEach((r, j) => { s += sc.path(arc(cvmP(r), cvmP(0), 7 + j * 3), 'iflow ok', 'iarrow-ok'); });
-      s += sc.path([cvmP(0), [cvmP(0)[0], cvmP(0)[1] - 2, cvmP(0)[2] + 1], [vmP[0], vmP[1] + 0.6, vmP[2] + 1]], 'iflow ok', 'iarrow-ok');
-      s += sc.tag(vmP[0], vmP[1], vmP[2] + 1.6, 'Write complete', 'ok', 26);
+      replicas.forEach((r, j) => { s += sc.path(hop(r, 0, j), 'iflow ok', 'iarrow-ok'); });
+      s += sc.path(toCvm.slice().reverse(), 'iflow ok', 'iarrow-ok');
+      s += sc.tag(nx(0) + vmPos[0], vmPos[1], vmHead, 'Write complete', 'ok', 62, -1);
     }
     if (step === 5) {
-      [0].concat(replicas).forEach((i) => { s += sc.path([opP(i), [opP(i)[0], opP(i)[1] + 2.4, opP(i)[2]], exP(i)], 'iflow', 'iarrow'); });
-      s += sc.tag(nx(0) + W / 2, 4, zz + 1, names[0] + ' fails', 'bad', 40);
-      s += sc.tag(nx(1) + 3.2, 2.2, zz + 4, 'VM restarted by HA', 'ok', 26);
+      [0].concat(replicas).forEach((i) => { const cx = nx(i) + TX + TW / 2; s += sc.path([[cx, opY + TD + 0.2, H + low], [cx, exY - 0.5, H + high]], 'iflow', 'iarrow'); });
+      s += sc.tag(nx(0) + cvmAt[0], cvmAt[1], headZ, names[0] + ' fails', 'bad', 34, -1);
+      s += sc.tag(nx(1) + vmPos[0], vmPos[1], vmHead, 'VM restarted by HA', 'ok', 96, 1);
     }
+    sc.lift = 0;
     return { svg: sc.wrap(s, 22, 'tour'), names, rf, vmName };
   }
 

@@ -261,7 +261,7 @@ svg .p-b { fill: var(--link-b); }
 
 /* ---------- isometric scenes (prototype) ---------- */
 :root {
-  --iso-bg: #fbf7f1; --iso-grid: #eee4d8; --iso-edge: #8f7b68;
+  --iso-bg: #fbf7f1; --iso-edge: #8f7b68;
   --base-t: #fbf1e6; --base-l: #efdcc8; --base-r: #e4ccb5;
   --node-t: #f3f5f8; --node-l: #dfe4ea; --node-r: #cdd4dc;
   --sw-t: #46505c; --sw-l: #2f3740; --sw-r: #252b33;
@@ -271,11 +271,11 @@ svg .p-b { fill: var(--link-b); }
   --drv-t: #c9d7e6; --drv-l: #9fb3c8; --drv-r: #8aa0b7;
   --op-t: #fde7c4; --op-l: #f5c98a; --op-r: #e9b56d;
   --ex-t: #d6ecd9; --ex-l: #acd4b3; --ex-r: #94c49c;
-  --pw-cvm: #a487e0; --pw-cvm-d: #7d5cc6; --pw-vm: #8fb4ee; --pw-vm-d: #5f8fdc; --pw-pc: #f0b27f; --pw-pc-d: #d98f57;
+  --pw-cvm: #7d5cc6; --pw-vm: #3f73c4; --pw-pc: #b5622a;
   --flow: #d97a3a; --flow-ok: #2f8f5b; --hl: #f59e0b;
 }
 [data-theme="dark"] {
-  --iso-bg: #151b22; --iso-grid: #1f2832; --iso-edge: #6b7c8f;
+  --iso-bg: #151b22; --iso-edge: #6b7c8f;
   --base-t: #2a3440; --base-l: #222b35; --base-r: #1c242d;
   --node-t: #3a4655; --node-l: #2f3a47; --node-r: #28323e;
   --sw-t: #59667a; --sw-l: #46526a; --sw-r: #3b465b;
@@ -287,11 +287,9 @@ svg .p-b { fill: var(--link-b); }
   --ex-t: #4f8a5a; --ex-l: #41744b; --ex-r: #36623f;
   --flow: #f2a46b; --flow-ok: #5fd38f;
 }
-.iso-wrap { background: var(--iso-bg); border-radius: 12px; margin: 6px 0 10px; overflow: hidden; }
-svg.iso { display: block; width: 100%; height: auto; max-height: 620px; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; }
+.iso-wrap { background: var(--iso-bg); border-radius: 12px; margin: 6px 0 10px; overflow-x: auto; }
+svg.iso { display: block; width: 100%; min-width: 680px; height: auto; max-height: 620px; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; }
 .iso-bg { fill: var(--iso-bg); }
-.ifloor { fill: url(#igrid); stroke: none; }
-.igrid { fill: none; stroke: var(--iso-grid); stroke-width: 1; }
 .ighost { fill: none; stroke: var(--iso-edge); stroke-width: 1.2; stroke-dasharray: 5 4; opacity: .7; }
 svg.iso polygon { stroke: var(--iso-edge); stroke-width: .8; stroke-linejoin: round; }
 .m-base.ib-t { fill: var(--base-t); } .m-base.ib-l { fill: var(--base-l); } .m-base.ib-r { fill: var(--base-r); }
@@ -318,7 +316,8 @@ svg.iso polygon.is-down { fill: var(--bad-soft) !important; stroke: var(--bad); 
 .pawn.m-pcvm .pw-body { fill: var(--pw-pc); } .pawn.m-pcvm .pw-top, .pawn.m-pcvm .pw-head { fill: #fbe3cf; }
 .pawn.hl .pw-body, .pawn.hl .pw-head { stroke: var(--hl); stroke-width: 2; }
 .pawn.is-down .pw-body, .pawn.is-down .pw-head, .pawn.is-down .pw-top { fill: var(--bad-soft); stroke: var(--bad); }
-.pw-lbl { fill: #fff; font-weight: 700; pointer-events: none; }
+.pw-lbl { fill: #fff; font-weight: 700; letter-spacing: .2px; pointer-events: none; }
+.pawn.is-down .pw-lbl { fill: var(--bad); }
 .icable { fill: none; stroke-width: 1.4; stroke-linejoin: round; opacity: .85; }
 .icable.c-a { stroke: var(--link-a); } .icable.c-b { stroke: var(--link-b); }
 .icable.is-down { stroke: var(--bad); stroke-dasharray: 4 3; }
@@ -331,7 +330,7 @@ svg.iso polygon.is-down { fill: var(--bad-soft) !important; stroke: var(--bad); 
 @media (prefers-reduced-motion: reduce) { .iflow { animation: none; } }
 .itag-l { stroke: var(--iso-edge); stroke-width: 1; }
 .itag-r { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
-.itag-t { fill: var(--ink); font-size: 11px; font-weight: 600; }
+.itag-t { pointer-events: none; letter-spacing: .2px; fill: var(--ink); font-size: 11px; font-weight: 600; }
 .itag.hl .itag-r { fill: #fff3e0; stroke: var(--flow); } .itag.hl .itag-t { fill: #9a4a14; }
 .itag.ok .itag-r { fill: #e3f5ea; stroke: var(--flow-ok); } .itag.ok .itag-t { fill: #1f6b42; }
 .itag.bad .itag-r { fill: var(--bad-soft); stroke: var(--bad); } .itag.bad .itag-t { fill: var(--bad); }
@@ -343,6 +342,7 @@ svg.iso polygon.is-down { fill: var(--bad-soft) !important; stroke: var(--bad); 
 .ilegend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
 .ilegend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .lg-cvm { background: var(--pw-cvm); } .lg-vm { background: var(--pw-vm); } .lg-pc { background: var(--pw-pc); } .lg-drive { background: var(--drv-l); }
+.ilegend i.lg-link { width: 18px; height: 0; border-top: 2px dashed var(--iso-edge); border-radius: 0; vertical-align: 3px; } .ilegend i.lg-link.ok { border-color: var(--flow-ok); }
 .lg-a { background: var(--link-a); } .lg-b { background: var(--link-b); }
 .tcard { border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.04); }
 .tcard h3 { margin: 6px 0 6px; font-size: 18px; }
