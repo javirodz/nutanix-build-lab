@@ -586,51 +586,17 @@
     return head('Network view', text, '<button class="btn" data-act="addNet">Add VM network</button>') + s;
   };
 
+  function storageCtx() {
+    const e = lab.storage.ext;
+    return Object.assign(isoCtx(), { sel, fmt, nodeRawTB, nodeStorIps, extInfo: () => (isExt() ? { name: e.name, vendor: e.vendor, label: extV().label, protocol: extV().protocol, exportPaths: e.exportPaths || [], mtu: e.mtu,
+      array: extV().array(extCtx()), nets: [{ vlan: e.vlanA, subnet: e.subnetA }].concat(extV().paths === 2 ? [{ vlan: e.vlanB, subnet: e.subnetB }] : []) } : null) });
+  }
+
   VIEWS.storage = function () {
     if (isExt()) return storageExtView();
-    const n = lab.nodes.length, cw = 150, gap = 14;
-    const W = Math.max(900, n * (cw + gap) + 40);
-    const hx = (i) => 20 + i * (cw + gap);
-    const rf = Number(lab.cluster.rf);
-    let s = `<svg class="diagram" viewBox="0 0 ${W} 440">${defs}`;
-    // containers
-    const ctrs = lab.storage.containers;
-    const ctrW = Math.min(240, (W - 40 - (ctrs.length - 1) * 12) / Math.max(1, ctrs.length));
-    ctrs.forEach((c, i) => {
-      const x = 20 + i * (ctrW + 12);
-      s += G('container', c.id, R(x, 16, ctrW, 54, 'ctr') + T(x + ctrW / 2, 36, c.name, 't-title', 'middle') + T(x + ctrW / 2, 55, `RF${c.rf}${c.compression ? ', compression' : ''}${c.dedup ? ', dedup' : ''}${c.ecx ? ', EC-X' : ''}`, 't-muted', 'middle'));
-      s += L(x + ctrW / 2, 70, x + ctrW / 2, 96, 'wire');
-    });
-    // pool
-    s += G('pool', 'pool', R(10, 96, W - 20, 44, 'pool') + T(W / 2, 116, 'Storage pool: ' + lab.storage.poolName, 't-title', 'middle') + T(W / 2, 132, `All drives in the cluster: ${fmt(n * nodeRawTB())} TB raw across ${n * lab.hardware.diskCount} drives`, 't-muted', 'middle'));
-    // nodes
-    lab.nodes.forEach((nd, i) => {
-      const x = hx(i), y = 176;
-      const down = fail.nodes.has(nd.id) || fail.cvms.has(nd.id);
-      let h = R(x, y, cw, 190, 'host' + (down ? ' down' : '')) + T(x + cw / 2, y + 20, nd.name, 't-title', 'middle');
-      h += R(x + 10, y + 30, cw - 20, 34, 'cvm' + (down ? ' down' : '')) + T(x + cw / 2, y + 51, 'CVM (Stargate)', 't-small', 'middle');
-      const per = lab.hardware.diskCount, cols = 4, dw = (cw - 20 - (cols - 1) * 6) / cols;
-      for (let d = 0; d < Math.min(per, 12); d++) {
-        const dx = x + 10 + (d % cols) * (dw + 6), dy = y + 76 + Math.floor(d / cols) * 26;
-        const bad = fail.disk === nd.id + ':' + d;
-        h += `<rect x="${dx}" y="${dy}" width="${dw}" height="20" rx="3" class="bay${bad ? ' down' : ''}"/>`;
-      }
-      if (per > 12) h += T(x + cw / 2, y + 160, `+${per - 12} more`, 't-muted', 'middle');
-      h += T(x + cw / 2, y + 180, `${fmt(nodeRawTB())} TB raw`, 't-muted', 'middle');
-      s += G('node', nd.id, h);
-      s += L(x + cw / 2, 140, x + cw / 2, y, 'wire');
-    });
-    // RF illustration: write from VM on node 1
-    if (n >= rf) {
-      const y = 428;
-      s += T(20, y, `Write path example (RF${rf}): a VM on ${lab.nodes[0].name} writes through its local CVM. One copy lands on local drives and ${rf - 1} replica${rf > 2 ? 's go' : ' goes'} to other nodes before the write is acknowledged.`, 't-small');
-      for (let r = 1; r < rf; r++) {
-        const from = hx(0) + cw / 2 + 20, to = hx(r * 2 < n ? r * 2 : r) + cw / 2 - 10;
-        s += `<path d="M${from} 370 Q${(from + to) / 2} ${398 + r * 6} ${to} 370" class="arrow"/>`;
-      }
-      s += T(hx(0) + cw / 2 - 20, 388, 'local copy', 't-muted', 'middle');
-    }
-    s += '</svg>';
+    const n = lab.nodes.length, rf = Number(lab.cluster.rf);
+    let s = window.NBL_ISO.storage(storageCtx());
+    if (n >= rf) s += `<p class="small muted">With RF${rf}, a VM writes through the CVM on its own node. One copy lands on local drives and ${rf - 1} replica${rf > 2 ? 's go to other nodes' : ' goes to another node'} before the write is acknowledged. <button class="btn" data-act="showWrite">See it step by step</button></p>`;
 
     const c = clusterNums();
     const ok = c.prov <= c.usable;
@@ -645,42 +611,8 @@
   };
 
   function storageExtView() {
-    const e = lab.storage.ext, v = extV(), x = extCtx(), n = lab.nodes.length, cw = 150, gap = 14;
-    const W = Math.max(900, n * (cw + gap) + 40), hx = (i) => 20 + i * (cw + gap);
-    let s = `<svg class="diagram" viewBox="0 0 ${W} 580">${defs}`;
-    const ctrs = lab.storage.containers;
-    const ctrW = Math.min(240, (W - 40 - (ctrs.length - 1) * 12) / Math.max(1, ctrs.length));
-    ctrs.forEach((c, i) => {
-      const cx = 20 + i * (ctrW + 12);
-      s += G('container', c.id, R(cx, 16, ctrW, 54, 'ctr') + T(cx + ctrW / 2, 36, c.name, 't-title', 'middle') + T(cx + ctrW / 2, 55, e.vendor === 'ontap' ? (c.path || (e.exportPaths || [])[0] || '') : 'on ' + e.name, 't-muted', 'middle'));
-      s += L(cx + ctrW / 2, 70, cx + ctrW / 2, 96, 'wire');
-    });
-    s += G('extstore', 'ext', R(10, 96, W - 20, 44, 'pool') + T(W / 2, 116, 'External storage: ' + e.name, 't-title', 'middle') + T(W / 2, 132, `${v.label} over ${v.protocol}. Compute nodes hold no VM data.`, 't-muted', 'middle'));
-    const ny = 176, ay = 400, two = v.paths === 2;
-    lab.nodes.forEach((nd, i) => {
-      const nx = hx(i), down = fail.nodes.has(nd.id) || fail.cvms.has(nd.id), ips = nodeStorIps(i);
-      s += L(nx + cw / 2, 140, nx + cw / 2, ny, 'wire');
-      s += C(nx + cw / 2 - 20, ny + 150, W * (two ? 0.3 : 0.5), ay, down ? 'wire-down' : 'wire-a');
-      if (two) s += C(nx + cw / 2 + 20, ny + 150, W * 0.7, ay, down ? 'wire-down' : 'wire-b');
-      let h = R(nx, ny, cw, 150, 'host' + (down ? ' down' : '')) + T(nx + cw / 2, ny + 20, nd.name, 't-title', 'middle');
-      h += R(nx + 10, ny + 30, cw - 20, 34, 'cvm' + (down ? ' down' : '')) + T(nx + cw / 2, ny + 51, 'CVM', 't-small', 'middle');
-      h += T(nx + cw / 2, ny + 84, 'boot device only', 't-muted', 'middle');
-      h += T(nx + 10, ny + 108, e.vendor === 'ontap' ? 'ntnx0' : 'VLAN ' + e.vlanA, 't-muted t-small') + T(nx + cw - 10, ny + 108, ips[0], 't-mono', 'end');
-      if (two) h += T(nx + 10, ny + 126, 'VLAN ' + e.vlanB, 't-muted t-small') + T(nx + cw - 10, ny + 126, ips[1], 't-mono', 'end');
-      s += G('node', nd.id, h);
-    });
-    const pathNote = (two ? `Two storage paths: VLAN ${e.vlanA} (${e.subnetA}) and VLAN ${e.vlanB} (${e.subnetB}), MTU ${e.mtu}, layer 2, not routed` : `Storage network: VLAN ${e.vlanA} (${e.subnetA}), MTU ${e.mtu}, not routed`);
-    const a = v.array(x);
-    let ah = R(10, ay, W - 20, 146, 'node-box', 8) + T(W / 2, ay + 22, a.title, 't-title', 'middle');
-    const pw = (W - 40) / a.parts.length;
-    a.parts.forEach((p, k) => {
-      const px = 30 + k * pw;
-      ah += R(px, ay + 34, pw - 20, 84, 'ctr', 6) + T(px + 12, ay + 54, p[0], 't-small t-title');
-      p[1].forEach((line, j) => { ah += T(px + 12, ay + 74 + j * 16, line, 't-mono'); });
-    });
-    ah += T(W / 2, ay + 136, a.foot, 't-muted', 'middle');
-    s += G('extstore', 'ext', ah) + T(W / 2, ay + 168, pathNote, 't-small', 'middle');
-    s += '</svg>';
+    const e = lab.storage.ext, v = extV(), x = extCtx(), n = lab.nodes.length, two = v.paths === 2;
+    const s = window.NBL_ISO.storage(storageCtx());
 
     const rows = (list) => '<table class="grid mini"><tbody>' + list.map((r) => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('') + '</tbody></table>';
     const gates = (v.gates || []).concat(window.NBL_EXT_COMMON || []);
@@ -1518,7 +1450,7 @@
   function onPick(e) {
     const act = e.target.closest('[data-act]');
     if (act) {
-      ({ addNode, addVm, addNet, addCtr, deployPc, addMgmtSubnet, cutOpen, cutJson, cutFix: () => { if (act.dataset.type === 'list') openList(act.dataset.id); else { sel = null; openEditor(act.dataset.type, act.dataset.id); lastList = 'cut'; } }, stHci: () => setStorageMode('hci'), netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
+      ({ addNode, addVm, addNet, addCtr, showWrite: () => pickMenu('tour-write'), deployPc, addMgmtSubnet, cutOpen, cutJson, cutFix: () => { if (act.dataset.type === 'list') openList(act.dataset.id); else { sel = null; openEditor(act.dataset.type, act.dataset.id); lastList = 'cut'; } }, stHci: () => setStorageMode('hci'), netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
       return;
     }
     const tb = e.target.closest('[data-tour]');

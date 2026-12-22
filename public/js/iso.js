@@ -59,6 +59,13 @@
         `${mid ? ' text-anchor="middle"' : ''} class="it ${cls || ''}" style="font-size:${f.size}px">${esc(f.str)}</text>`;
     };
 
+    /* A title with values under it, stacked on a front-left face. */
+    self.stack = (x, y, z, w, h, title, vals, cls) => {
+      const row = h / (vals.length + 1.2);
+      return self.label(x, y, z + row * vals.length, w, row * 1.2, title, 'left', 't-face ' + (cls || ''), { max: 13 }) +
+        vals.map((t, i) => self.label(x, y, z + row * (vals.length - 1 - i), w, row, t, 'left', 't-face ' + (cls || 't-dim'), { max: 11 })).join('');
+    };
+
     /* A standing figure (CVM, VM, PC) like a game piece. The body is sized so its label fits inside. */
     self.pawn = (x, y, z, mat, label, scale) => {
       const s = (scale || 1) * k / 9;
@@ -100,6 +107,14 @@
     };
     return self;
   }
+
+  /* ---------- shared markup ---------- */
+  // a clickable object, outlined while its editor is open
+  const objOf = (ctx) => (type, id, body) => `<g class="iobj${ctx.sel && ctx.sel.type === type && ctx.sel.id === id ? ' sel' : ''}" data-type="${type}" data-id="${esc(id)}">${body}</g>`;
+  const lg = (k, t) => `<span><i class="lg-line ${k}"></i>${t}</span>`;
+  // cards under a drawing hold the full values, never shortened
+  const row = (k, v, ref) => `<div class="mrow${ref ? ' obj' : ''}"${ref ? ` data-type="${ref[0]}" data-id="${esc(ref[1])}"` : ''}><dt>${esc(k)}</dt><dd>${esc(v == null || v === '' ? 'Not set' : v)}</dd></div>`;
+  const card = (title, body, attr) => `<div class="card mcard${attr ? ' obj' : ''}"${attr || ''}><h3>${esc(title)}</h3><dl>${body}</dl></div>`;
 
   /* ---------- shared node block ---------- */
   /* A node is a chassis box with a CVM figure, VM figures and a drive strip on top. */
@@ -218,7 +233,7 @@
     const lab = ctx.lab, sv = lab.services, nodes = lab.nodes, pc = lab.pc, up = ctx.pcUp();
     const dirBoth = sv.directoryTarget === 'Prism Central and Prism Element';
     const sc = Scene(9);
-    const obj = (type, id, body) => `<g class="iobj${ctx.sel && ctx.sel.type === type && ctx.sel.id === id ? ' sel' : ''}" data-type="${type}" data-id="${esc(id)}">${body}</g>`;
+    const obj = objOf(ctx);
     // a value on up to three lines: list items one per line, "name (detail)" split before the detail
     const lines = (v) => {
       const list = [].concat(v || []).map(String).filter(Boolean);
@@ -227,13 +242,6 @@
       const m = (list[0] || 'Not set').match(/^(.+?) \((.+)\)$/);
       return m ? [m[1], m[2]] : [list[0] || 'Not set'];
     };
-    // title and values stacked on the front-left face of a box
-    const face = (x, y, z, w, h, title, vals, cls) => {
-      const row = h / (vals.length + 1.2);
-      return sc.label(x, y, z + row * vals.length, w, row * 1.2, title, 'left', 't-face ' + (cls || ''), { max: 13 }) +
-        vals.map((t, i) => sc.label(x, y, z + row * (vals.length - 1 - i), w, row, t, 'left', 't-face ' + (cls || 't-dim'), { max: 11 })).join('');
-    };
-
     const BW = 12.5, BG = 2.5, BD = 4, BH = 7.4, PH = 4.8, CELL = 6;
     const cols = nodes.length <= 4 ? Math.max(nodes.length, 1) : Math.ceil(Math.sqrt(nodes.length * 1.8)), rows = Math.max(Math.ceil(nodes.length / cols), 1);
     const peW = Math.max(BW * 2 + BG, cols * CELL + 2), D = Math.max(13, rows * CELL + 2);
@@ -256,11 +264,11 @@
 
     // services
     [['dns', 'DNS', sv.dns], ['ntp', 'NTP', sv.ntp], ['directory', 'Directory', sv.directory], ['smtp', 'SMTP', sv.smtp], ['syslog', 'Syslog', sv.syslog]].forEach((v, i) => {
-      s += obj('service', v[0], sc.box(sx(i), sFront - BD, 0, BW, BD, BH, 'm-svc') + face(sx(i), sFront, 0, BW, BH, v[1], lines(v[2])));
+      s += obj('service', v[0], sc.box(sx(i), sFront - BD, 0, BW, BD, BH, 'm-svc') + sc.stack(sx(i), sFront, 0, BW, BH, v[1], lines(v[2])));
     });
 
     // Prism Element: the cluster platform with one CVM per node
-    s += obj('cluster', 'cluster', sc.box(0, 0, 0, peW, D, PH, 'm-base') + face(0, D, 0, peW, PH, ['Prism Element: ' + lab.cluster.name, lab.cluster.name], [['Cluster virtual IP ' + lab.cluster.vip, lab.cluster.vip]]));
+    s += obj('cluster', 'cluster', sc.box(0, 0, 0, peW, D, PH, 'm-base') + sc.stack(0, D, 0, peW, PH, ['Prism Element: ' + lab.cluster.name, lab.cluster.name], [['Cluster virtual IP ' + lab.cluster.vip, lab.cluster.vip]]));
     sc.lift = PH;
     const x0 = (peW - cols * CELL) / 2, y0 = (D - rows * CELL) / 2;
     nodes.map((nd, i) => i).sort((a, b) => (a % cols + Math.floor(a / cols)) - (b % cols + Math.floor(b / cols))).forEach((i) => {
@@ -274,7 +282,7 @@
     if (up) {
       const hosts = ctx.pcHosts().map((h) => (nodes.find((nd) => nd.id === h) || {}).name || 'unassigned'), scale = ctx.pcScale(), n = scale ? 3 : 1;
       const ip = scale ? pc.vip : pc.ip, cw = scale ? 7.6 : 13, gap = (pcW - n * cw) / (n + 1);
-      let g = sc.box(pcX, 0, 0, pcW, D, PH, 'm-pccap') + face(pcX, D, 0, pcW, PH, ['Prism Central: ' + pc.name, pc.name], [[(scale ? 'Virtual IP ' : 'IP ') + ip, ip]], 't-on');
+      let g = sc.box(pcX, 0, 0, pcW, D, PH, 'm-pccap') + sc.stack(pcX, D, 0, pcW, PH, ['Prism Central: ' + pc.name, pc.name], [[(scale ? 'Virtual IP ' : 'IP ') + ip, ip]], 't-on');
       sc.lift = PH;
       for (let i = 0; i < n; i++) {
         const x = pcX + gap + i * (cw + gap), y = (D - 8) / 2;
@@ -293,20 +301,17 @@
     const fw = (pcW - BG) / 2;
     s += line([[peW / 2, D], [peW / 2, frontY]], 'k-oob');
     if (up) [0, 1].forEach((i) => { const x = pcX + fw / 2 + i * (fw + BG); s += line([[x, D], [x, frontY]], 'k-out'); });
-    s += obj('netcfg', 'ipmi', sc.box(0, frontY, 0, peW, BD, PH, 'm-oob') + face(0, frontY + BD, 0, peW, PH, ['Out-of-band: IPMI on VLAN ' + lab.network.ipmiVlan, 'IPMI on VLAN ' + lab.network.ipmiVlan], [['BMC consoles used by Foundation and for recovery', 'BMC consoles for Foundation and recovery', 'BMC consoles']], 't-on'));
+    s += obj('netcfg', 'ipmi', sc.box(0, frontY, 0, peW, BD, PH, 'm-oob') + sc.stack(0, frontY + BD, 0, peW, PH, ['Out-of-band: IPMI on VLAN ' + lab.network.ipmiVlan, 'IPMI on VLAN ' + lab.network.ipmiVlan], [['BMC consoles used by Foundation and for recovery', 'BMC consoles for Foundation and recovery', 'BMC consoles']], 't-on'));
     [['lcmSource', 'LCM updates', sv.lcmSource], ['proxy', 'HTTP proxy', sv.proxy]].forEach((v, i) => {
       const x = pcX + i * (fw + BG);
-      s += obj('service', v[0], sc.box(x, frontY, 0, fw, BD, BH, 'm-svc') + face(x, frontY + BD, 0, fw, BH, v[1], lines(v[2])));
+      s += obj('service', v[0], sc.box(x, frontY, 0, fw, BD, BH, 'm-svc') + sc.stack(x, frontY + BD, 0, fw, BH, v[1], lines(v[2])));
     });
 
-    const lg = (k, t) => `<span><i class="lg-line ${k}"></i>${t}</span>`;
     const legend = '<div class="ilegend">' + lg('k-core', up ? 'DNS and NTP, used by both' : 'DNS and NTP') +
       (up || dirBoth ? lg('k-dir', 'Active Directory sign-in' + (dirBoth ? ', both' : ', Prism Central only')) : '') +
       (up ? lg('k-reg', 'Cluster registered to Prism Central, TCP 9440') + lg('k-out', 'Email, logs and updates') : '') + lg('k-oob', 'Out-of-band') + '</div>';
 
     // the full values, never shortened
-    const row = (k, v, svc) => `<div class="mrow${svc ? ' obj' : ''}"${svc ? ` data-type="${svc[0]}" data-id="${svc[1]}"` : ''}><dt>${esc(k)}</dt><dd>${esc(v == null || v === '' ? 'Not set' : v)}</dd></div>`;
-    const card = (title, body, attr) => `<div class="card mcard${attr ? ' obj' : ''}"${attr || ''}><h3>${esc(title)}</h3><dl>${body}</dl></div>`;
     const c = lab.cluster, list = (v) => [].concat(v || []).join(', ');
     const cards = '<div class="mcards">' +
       card('Prism Element: ' + c.name, row('Cluster virtual IP', c.vip) + row('Data services IP (iSCSI)', c.dsip) + row('Software', c.aos) + row('Redundancy factor', 'RF' + c.rf + ' (FT' + ctx.ft() + ')') +
@@ -319,6 +324,95 @@
 
     return head(ctx, 'Management view', `Prism Element runs inside the cluster on the CVMs and manages one cluster. Prism Central is a separate VM that registers one or more clusters for central management, LCM, reporting, categories, policies and add-on services. ${dirBoth ? 'Active Directory is connected to both Prism Central and Prism Element.' : 'Active Directory is connected only to Prism Central, so directory users sign in there and Prism Element keeps only its local admin account.'} Both depend on DNS and NTP being correct before cluster creation. Click any object to edit it.`) +
       `<div class="iso-wrap">${sc.wrap(s, 26)}</div>` + legend + cards;
+  }
+
+  /* ---------- storage scene ---------- */
+  /* HCI: nodes and containers share one slab, the storage pool. External storage: a compute cluster behind,
+     the array in front with its controllers and the containers on it, joined by the storage networks. */
+  function storage(ctx) {
+    const lab = ctx.lab, nodes = lab.nodes, n = nodes.length, ctrs = lab.storage.containers, ext = ctx.extInfo && ctx.extInfo();
+    const sc = Scene(9), obj = objOf(ctx);
+    const W = 13, D = 12, G = ext ? 5 : 3, GR = 6, H = ext ? 5.4 : 4.2, SLAB = 2.4; // gaps keep the figures and blocks in front off the labels behind
+    const cols = n <= 3 ? Math.max(n, 1) : n <= 8 ? Math.ceil(n / 2) : Math.ceil(Math.sqrt(n * 1.2)), rows = Math.max(Math.ceil(n / cols), 1);
+    const nodesW = cols * (W + G) - G, pw = Math.max(nodesW + 6, 42), nodesD = rows * (D + GR) - GR;
+    let s = '';
+
+    const features = (c) => [c.compression && 'compression', c.dedup && 'dedup', c.ecx && 'EC-X'].filter(Boolean).join(', ') || 'no data reduction';
+    const where = (c) => (ext.vendor === 'ontap' ? c.path || ext.exportPaths[0] || 'Path not set' : 'on ' + ext.name);
+    // containers in rows from yStart; past the limit the last block counts the rest (all are in the card below)
+    const CD = 5, CH = 6, LIMIT = 8, per = Math.max(1, Math.floor((pw - 2) / 20)), cw = Math.min(26, (pw - 4 - (per - 1) * 2) / per);
+    const shown = ctrs.length > LIMIT ? LIMIT - 1 : ctrs.length, blocks = shown + (ctrs.length > shown ? 1 : 0), cRows = Math.ceil(blocks / per);
+    const ctrDepth = cRows ? cRows * (CD + 6.5) - 6.5 : 0;
+    const drawCtrs = (yStart) => {
+      let g = '';
+      for (let i = 0; i < blocks; i++) {
+        const x = 2 + (i % per) * (cw + 2), y = yStart + Math.floor(i / per) * (CD + 6.5), c = ctrs[i];
+        const box = sc.box(x, y, 0, cw, CD, CH, 'm-ctr');
+        g += i < shown ? obj('container', c.id, `<title>${esc(c.name)}</title>` + box + sc.stack(x, y + CD, 0, cw, CH, c.name, ext ? [where(c)] : ['RF' + c.rf, features(c)], 't-on'))
+          : '<g>' + box + sc.stack(x, y + CD, 0, cw, CH, '+' + (ctrs.length - shown) + ' containers', ['Listed below'], 't-on') + '</g>';
+      }
+      return g;
+    };
+    const drawNodes = (yStart) => {
+      let g = '';
+      const at = (i) => [(pw - nodesW) / 2 + (i % cols) * (W + G), yStart + Math.floor(i / cols) * (D + GR)];
+      nodes.map((nd, i) => i).sort((a, b) => { const p = at(a), q = at(b); return (p[0] + p[1]) - (q[0] + q[1]); }).forEach((i) => {
+        const nd = nodes[i], [x, y] = at(i), nodeDown = ctx.fail.nodes.has(nd.id), down = nodeDown || ctx.fail.cvms.has(nd.id);
+        let b = nodeBlock(sc, { x, y, w: W, d: D, h: H, name: nd.name, sub: ext ? '' : ctx.fmt(ctx.nodeRawTB()) + ' TB raw', drives: 0, down: nodeDown });
+        if (ext) {
+          const ips = ctx.nodeStorIps(i), rh = (H - 0.9) / ips.length;
+          ips.forEach((ip, k) => { b += sc.label(x + W, y + D, 0.9 + rh * (ips.length - 1 - k), D, rh, ip, 'right', 't-face t-dim'); });
+          b += sc.label(x, y + D - 0.6, H, W, 3, 'Boot device only', 'top', 't-face t-dim', { align: 'middle' });
+        } else {
+          const total = ctx.nodeDrives(), dw = (W - 1.6) / 6;
+          for (let d = 0; d < Math.min(total, 12); d++) {
+            const bad = nodeDown || ctx.fail.disk === nd.id + ':' + d;
+            b += sc.box(x + 0.8 + (d % 6) * dw + 0.15, y + 7 + Math.floor(d / 6) * 2.4, H, dw - 0.3, 1.8, 0.4, 'm-drive' + (bad ? ' is-down' : ''));
+          }
+          if (total > 12) b += sc.label(x + 5.6, y + 5.6, H, W - 5.6, 3, '+' + (total - 12) + ' drives', 'top', 't-face t-dim', { align: 'middle' });
+        }
+        g += obj('node', nd.id, b) + obj('cvm', nd.id, `<title>CVM on ${esc(nd.name)}</title>` + sc.pawn(x + 3, y + 3.6, H, 'm-cvm' + (down ? ' is-down' : ''), 'CVM', 1.1));
+      });
+      if (!n) g += sc.label(0, yStart + D / 2 + 2, 0, pw, 4, 'No nodes yet', 'top', 't-ghost', { max: 14, align: 'middle' });
+      return g;
+    };
+
+    let legend, cards;
+    if (!ext) {
+      const cy = 3 + nodesD + 6.5, pd = blocks ? cy + ctrDepth + 2.5 : nodesD + 6, drives = n * ctx.nodeDrives();
+      const cap = `${ctx.fmt(n * ctx.nodeRawTB())} TB raw, ${drives} drives`;
+      s += obj('pool', 'pool', sc.box(0, 0, 0, pw, pd, SLAB, 'm-pool') +
+        sc.label(0, pd, 0, pw, SLAB, ['Storage pool: ' + lab.storage.poolName + ', ' + cap, 'Storage pool: ' + lab.storage.poolName, lab.storage.poolName], 'left', 't-face t-inv', { max: 13 }));
+      sc.lift = SLAB;
+      s += drawNodes(3) + drawCtrs(cy);
+      sc.lift = 0;
+      legend = '<span><i class="lg-pool"></i>Storage pool, all data drives together</span><span><i class="lg-ctr"></i>Storage container</span><span><i class="lg-drive"></i>Data drive</span><span><i class="lg-cvm"></i>CVM (Stargate)</span>';
+      cards = card('Storage containers', ctrs.map((c) => row(c.name, 'RF' + c.rf + ', ' + features(c), ['container', c.id])).join('') || row('None', 'Add a container')) +
+        card('Storage pool: ' + lab.storage.poolName, row('Raw capacity', ctx.fmt(n * ctx.nodeRawTB()) + ' TB') + row('Data drives', drives + ' (' + ctx.nodeDrives() + ' per node)') + row('Raw per node', ctx.fmt(ctx.nodeRawTB()) + ' TB'), ' data-type="pool" data-id="pool"');
+    } else {
+      const a = ext.array, np = a.parts.length, ph = 6.6, pd = nodesD + 5, ay = pd + 13, partW = (pw - 4 - (np - 1) * 2) / np;
+      const cy = ay + 2 + CD + 7.5, ad = (blocks ? cy + ctrDepth : ay + 2 + CD) + 2.5 - ay, two = ext.nets.length > 1;
+      ext.nets.forEach((net, k) => {
+        const x = pw * (two ? 0.3 + 0.4 * k : 0.5);
+        s += sc.path([[x, pd, 0], [x, ay, 0]], 'mlink k-san' + (k ? 'b' : 'a'));
+      });
+      s += obj('cluster', 'cluster', sc.box(0, 0, 0, pw, pd, SLAB, 'm-base') + sc.label(0, pd, 0, pw, SLAB, ['Compute cluster: ' + lab.cluster.name + ', no VM data on the nodes', 'Compute cluster: ' + lab.cluster.name, lab.cluster.name], 'left', 't-face', { max: 13 }));
+      sc.lift = SLAB; s += drawNodes(2.5); sc.lift = 0;
+      s += obj('extstore', 'ext', sc.box(0, ay, 0, pw, ad, SLAB, 'm-pool') +
+        sc.label(0, ay + ad, 0, pw, SLAB, ['External storage: ' + ext.name + ', ' + ext.label + ', ' + ext.protocol, 'External storage: ' + ext.name, ext.name], 'left', 't-face t-inv', { max: 13 }));
+      sc.lift = SLAB;
+      a.parts.forEach((p, k) => {
+        const x = 2 + k * (partW + 2), vals = p[1].map((t) => String(t).replace(/\s+/g, ' ')).filter(Boolean);
+        s += obj('extstore', 'ext', sc.box(x, ay + 2, 0, partW, CD, ph, 'm-switch') + sc.stack(x, ay + 2 + CD, 0, partW, ph, p[0], vals.length > 3 ? vals.slice(0, 2).concat('+' + (vals.length - 2) + ' more') : vals, 't-inv'));
+      });
+      s += drawCtrs(cy);
+      sc.lift = 0;
+      legend = ext.nets.map((net, k) => lg('k-san' + (k ? 'b' : 'a'), esc('Storage VLAN ' + net.vlan + ', ' + net.subnet))).join('') + `<span>MTU ${esc(ext.mtu)}, not routed</span><span><i class="lg-ctr"></i>Storage container</span>`;
+      cards = card('Storage containers', ctrs.map((c) => row(c.name, where(c), ['container', c.id])).join('') || row('None', 'Add a container')) +
+        card(a.title, a.parts.map((p) => row(p[0], p[1].map((t) => String(t).replace(/\s+/g, ' ')).join(', '))).join('') + row('Notes', a.foot), ' data-type="extstore" data-id="ext"') +
+        card('Node storage addresses', nodes.map((nd, i) => row(nd.name, ctx.nodeStorIps(i).join(', '), ['node', nd.id])).join('') || row('None', 'Add nodes'));
+    }
+    return `<div class="iso-wrap">${sc.wrap(s, 26)}</div><div class="ilegend">${legend}</div><div class="mcards">${cards}</div>`;
   }
 
   /* ---------- tutorial: RF2 write path ---------- */
@@ -436,6 +530,7 @@
   window.NBL_ISO = {
     overview,
     management,
+    storage,
     tour: tourView,
     setStep: (k) => { tour.step = Math.max(0, Math.min(TOURS[tour.id].steps.length - 1, k)); },
     step: () => tour.step
