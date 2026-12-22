@@ -207,27 +207,58 @@
     const sws = two ? ['torA', 'torB', 'torA', 'torB'] : ['torA', 'torB'];
     const swName = (id) => (lab.switches.find((x) => x.id === id) || {}).name || id;
     const areas = rl.nodes || [{ n: 'A', x: 0, y: 0, w: 1, h: 1 }];
-    const single = areas.length === 1;
     const its = rl.items || rl.node;
     const art = rl.art;
     let s = `<svg class="diagram rear${art ? ' art' : ''}" viewBox="0 -18 ${W} ${H + 40}">` +
       (art ? `<image href="${esc(art)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/>` : `<rect x="0" y="0" width="${W}" height="${H}" rx="5" class="rearbox"/>`);
     const tt = (t) => `<title>${esc(t)}</title>`;
+    // Shrink a label to the width it has, then shorten it if it is still too long.
+    const fit = (t, w, fs, em) => {
+      t = String(t == null ? '' : t);
+      const f = Math.max(6.5, Math.min(fs, w / (t.length * em || 1))), max = Math.floor(w / (f * em));
+      return { f, t: t.length > max ? t.slice(0, Math.max(1, max - 1)) + '…' : t };
+    };
+    // Switch port label: one line per switch, always inside the card, under its name.
+    function cardLabel(it, X, Y, Wd, Ht, nd) {
+      const by = [];
+      plan.ports.forEach((q, k) => {
+        if (q.item !== it || !nd[fields[k]]) return;
+        const g = by.find((x) => x.sw === sws[k]);
+        if (g) g.p.push(nd[fields[k]]); else by.push({ sw: sws[k], p: [nd[fields[k]]] });
+      });
+      if (!by.length) return { h: 0, svg: '' };
+      const short = !it.vertical && (Ht < 50 || (by.length > 1 && Ht < 60)), lh = short ? 8.6 : 10, room = it.vertical ? Ht * 0.45 : Wd - 8;
+      const top = short ? 12.8 : 15;
+      const lines = by.map((g) => {
+        const pre = (/^[A-Za-z]+/.exec(g.p[0]) || [''])[0];
+        return swName(g.sw) + ' ' + g.p.map((x, i) => (i && pre && x.indexOf(pre) === 0 ? x.slice(pre.length) : x)).join(', ');
+      });
+      const fs = Math.min(...lines.map((t) => fit(t, room - 14, short ? 8 : 9, 0.62).f));
+      const fitted = lines.map((t) => fit(t, room - 14, fs, 0.62).t);
+      const w = Math.min(room, Math.max(...fitted.map((t) => t.length)) * fs * 0.62 + 14), h = lines.length * lh + 2;
+      let g = `<rect x="0" y="0" width="${w}" height="${h}" rx="2" class="rlab"/>`;
+      fitted.forEach((t, i) => {
+        g += `<rect x="3" y="${i * lh + 3.5}" width="5" height="${lh - 5}" rx="1" class="${by[i].sw === 'torA' ? 'p-a' : 'p-b'}"/>` +
+          `<text x="11" y="${(i + 1) * lh - 1.5}" class="t-mono rlabt" style="font-size:${fs}px">${esc(t)}</text>`;
+      });
+      const at = it.vertical ? `translate(${X + (Wd - h) / 2} ${Y + 32 + w}) rotate(-90)` : `translate(${X + 4} ${Y + top})`;
+      return { h: it.vertical ? 32 + w : top + h, svg: `<g transform="${at}">${g}</g>` };
+    }
     function ports(it, X, Y, Wd, Ht, nd, n) {
-      let out = '';
+      const lab1 = plan && nd && plan.used.includes(it) ? cardLabel(it, X, Y, Wd, Ht, nd) : { h: 0, svg: '' };
+      let out = lab1.svg;
       const vert = it.vertical;
       const len = vert ? Ht : Wd;
-      const pw = Math.max(6, Math.min(26, (len - 8) / n - 4)), ph = Math.max(6, Math.min(16, (vert ? Wd : Ht) * 0.45));
+      const pw = Math.max(6, Math.min(26, (len - 8) / n - 4)), ph = Math.max(6, Math.min(16, (vert ? Wd : Ht) * 0.45, vert ? 99 : Ht - (lab1.h || 12) - 3.5));
       for (let j = 0; j < n; j++) {
         const num = it.rtl ? n - j : j + 1;
-        const off = 4 + (len - 8 - n * (pw + 4)) / 2 + j * (pw + 4) + 2;
-        const px = vert ? X + (Wd - ph) / 2 : X + off, py = vert ? Y + off : Y + Ht - ph - 3;
+        const off = (vert && lab1.h ? lab1.h + 6 : 4 + (len - 8 - n * (pw + 4)) / 2) + j * (pw + 4) + 2;
+        const px = vert ? X + (Wd - ph) / 2 : X + off, py = vert ? Y + off : Y + Ht - ph - 2.5;
         const k = plan && nd ? plan.ports.findIndex((q) => q.item === it && q.i === num) : -1;
         const cls = k >= 0 ? (sws[k] === 'torA' ? 'p-a' : 'p-b') : 'p-off';
         const w = vert ? ph : pw, h = vert ? pw : ph;
         out += `<rect x="${px}" y="${py}" width="${w}" height="${h}" rx="1.5" class="rport ${cls}">${tt((it.id || it.l) + ' port ' + num + (k >= 0 ? ': ' + swName(sws[k]) + ' ' + nd[fields[k]] : ''))}</rect>`;
-        if (!vert && pw >= 12) out += `<text x="${px + pw / 2}" y="${py + ph - 3}" class="t-small" text-anchor="middle" style="font-size:8px">${num}</text>`;
-        if (k >= 0 && single) out += `<text x="${px + w / 2}" y="${Y - 4 - (j % 2) * 10}" class="t-mono" text-anchor="middle" style="font-size:9px">${esc(swName(sws[k]) + ' ' + nd[fields[k]])}</text>`;
+        if (!vert && pw >= 12) out += `<text x="${px + pw / 2}" y="${py + ph / 2 + 2.9}" class="t-small" text-anchor="middle" style="font-size:8px">${num}</text>`;
       }
       return out;
     }
@@ -245,25 +276,34 @@
         body = ports(it, X, Y, Wd, Ht, nd, used && plan.kind === 'aiom' && it.k === 'aiom' ? plan.per : it.ports || 2);
       } else if (it.k === 'ipmi') {
         cls = nd ? 'r-ipmi' : 'r-misc';
-        if (nd && single) body = `<text x="${X + Wd / 2}" y="${Y - 4}" class="t-mono" text-anchor="middle" style="font-size:9px">${esc(swName('oob') + ' ' + nd.oobPort)}</text>`;
+        if (nd) { // same idea as the NIC cards: the switch port is written inside the port's own frame
+          const f = fit(nd.oobPort, Wd - 3, 8, 0.46), jw = Math.min(20, Wd - 10), jh = Math.min(17, Ht - 22), jx = X + (Wd - jw) / 2, jy = Y + Ht - jh - 2.5;
+          body = `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="rlab"/>` +
+            `<text x="${X + Wd / 2}" y="${Y + 9}" class="t-small rlabt" text-anchor="middle" style="font-size:8px">IPMI</text>` +
+            `<text x="${X + Wd / 2}" y="${Y + 18}" class="t-small rlabt" text-anchor="middle" style="font-size:${f.f}px">${esc(f.t)}</text>` +
+            `<rect x="${jx}" y="${jy}" width="${jw}" height="${jh}" rx="1.5" class="rjack"/>` +
+            `<path d="M${jx + 3} ${jy + 5}H${jx + jw - 3}V${jy + jh - 4}H${jx + jw - 6}V${jy + jh - 2}H${jx + 6}V${jy + jh - 4}H${jx + 3}Z" class="rjackh"/>` +
+            `<rect x="${jx + 1.5}" y="${jy + 1.5}" width="4" height="2.5" class="rled-g"/><rect x="${jx + jw - 5.5}" y="${jy + 1.5}" width="4" height="2.5" class="rled-o"/>`;
+        }
       }
-      let t = `<g>${tt(it.l + (it.note ? '. ' + it.note : ''))}`;
+      let t = `<g>${tt(it.l + (it.k === 'ipmi' && nd ? ': ' + swName('oob') + ' ' + nd.oobPort : '') + (it.note ? '. ' + it.note : ''))}`;
       if (art) { // the artwork draws the hardware; only state goes on top of it
         t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="r-hit"/>`;
-        if (it.k === 'slot' && used) t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="r-card-on"/>`;
+        if ((it.k === 'slot' || it.k === 'aiom') && used) t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="r-card-on"/>`;
         else if (gpu) t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="r-gpu-on"/>`;
         else if (it.k === 'ipmi' && nd) t += `<rect x="${X - 1}" y="${Y - 1}" width="${Wd + 2}" height="${Ht + 2}" rx="3" class="r-ipmi-on"/>`;
       } else t += `<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="2" class="${cls}"/>`;
-      const fs = Wd > 120 ? 10 : 9;
-      if (Wd > 34 && Ht > 12 && !it.vertical) t += `<text x="${X + 4}" y="${Y + fs + 2}" class="t-small" style="font-size:${fs}px">${esc(Wd < 70 ? label.split(' ')[0] : label)}</text>`;
+      const on = plan && nd && plan.used.includes(it), fs = Wd > 120 && !on ? 10 : 9;
+      const ty = on ? Y + 10 : (it.k === 'vga' && Ht < 30 ? Y + 5 : Y + fs + 2);
+      if (Wd > 34 && Ht > 12 && !it.vertical && !(it.k === 'ipmi' && nd)) t += `<text x="${X + 4}" y="${ty}" class="t-small" style="font-size:${fs}px">${esc(Wd < 70 ? label.split(' ')[0] : label)}</text>`;
       if (it.vertical) t += `<text x="${X + Wd / 2}" y="${Y + 12}" class="t-small" text-anchor="middle" style="font-size:9px">${esc(label.replace(/^Slot (\d+).*/, '$1'))}</text>`;
       return t + body + '</g>';
     }
     (rl.shared || []).forEach((it) => { s += item(it, { x: 0, y: 0, w: 1, h: 1 }, null); });
     areas.forEach((a) => {
       const nd = blockNodes['ABCD'.indexOf(a.n)];
-      if (rl.nodes && !(art && !nd)) s += `<rect x="${a.x * W + 2}" y="${a.y * H + 2}" width="${a.w * W - 4}" height="${a.h * H - 4}" rx="3" class="r-area${nd ? '' : ' empty'}"/>` + T(a.x * W + a.w * W - 6, a.y * H + 14, 'Node ' + a.n + (nd ? ': ' + nd.name : ' (empty)'), 't-small t-title', 'end');
-      if (rl.nodes && !nd) { if (art) s += `<rect x="${a.x * W + 2}" y="${a.y * H + 2}" width="${a.w * W - 4}" height="${a.h * H - 4}" rx="3" class="r-empty"/>` + T(a.x * W + a.w * W - 6, a.y * H + 14, 'Node ' + a.n + ' (empty)', 't-small t-title', 'end'); return; }
+      if (rl.nodes && !(art && !nd)) s += `<rect x="${a.x * W + 2}" y="${a.y * H + 2}" width="${a.w * W - 4}" height="${a.h * H - 4}" rx="3" class="r-area${nd ? '' : ' empty'}"/>` + T(a.x * W + a.w * W - 6, a.y * H + 10.5, 'Node ' + a.n + (nd ? ': ' + nd.name : ' (empty)'), 't-small t-title r-nname', 'end');
+      if (rl.nodes && !nd) { if (art) s += `<rect x="${a.x * W + 2}" y="${a.y * H + 2}" width="${a.w * W - 4}" height="${a.h * H - 4}" rx="3" class="r-empty"/>` + T(a.x * W + a.w * W - 6, a.y * H + 10.5, 'Node ' + a.n + ' (empty)', 't-small t-title r-nname', 'end'); return; }
       its.forEach((it) => { s += item(it, a, nd || null); });
     });
     return s + '</svg>';

@@ -291,6 +291,14 @@ svg.rear.art .r-area { stroke: rgba(255, 255, 255, .18); }
 svg.rear.art .r-empty { fill: #000; fill-opacity: .55; stroke: rgba(255, 255, 255, .18); stroke-dasharray: 4 3; }
 svg.rear.art text { fill: #f5f5f7; stroke: #1c1c1e; stroke-width: 2.5px; stroke-linejoin: round; paint-order: stroke; }
 svg.rear.art .p-off { fill: #0f0f10; stroke: #8e8e93; }
+/* switch port labels, always inside the card or port they describe */
+svg .rlab { fill: #1c1c1e; stroke: none; }
+svg .rlabt, svg.rear.art .rlabt { fill: #f5f5f7; stroke: none; }
+svg .r-nname { font-size: 10px; }
+svg .rjack { fill: #0f0f10; stroke: #636366; stroke-width: .8; }
+svg .rjackh { fill: #000; }
+svg .rled-g { fill: #30d158; }
+svg .rled-o { fill: #ff9f0a; }
 
 /* support link */
 .kofi { display: inline-flex; align-items: center; background: var(--accent); color: #fff; border-radius: 980px; padding: 6px 14px; font-size: 13px; text-decoration: none; transition: background .2s ease; }
