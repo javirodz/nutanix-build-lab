@@ -453,133 +453,13 @@
 
   VIEWS.network = function () {
     const two = lab.network.layout === '2x2';
-    const n = lab.nodes.length, cw = two ? 270 : 200, gap = two ? 16 : 18;
-    const hx = (i) => 20 + i * (cw + gap);
-    const HH = 312;
     const vs0 = String(lab.network.virtualSwitch).split(' ')[0];
     const vs1 = String(lab.network.vmSwitch || 'vs1').split(' ')[0];
-    // host port positions relative to host x: [label, offset, switch, node field]
-    const ports = two
-      ? [['A1', 8, 'torA', 'torAPort'], ['B1', 56, 'torB', 'torBPort'], ['A2', 112, 'torA', 'torAPort2'], ['B2', 160, 'torB', 'torBPort2']]
-      : [['25G-A', 14, 'torA', 'torAPort'], ['25G-B', 74, 'torB', 'torBPort']];
-    const plan = portPlan();
-    if (plan) ports.forEach((pp, ix) => { if (plan.ports[ix]) pp[0] = plan.ports[ix].name; });
-    const bmcLbl = plan && plan.ipmi ? 'IPMI' : 'BMC';
-    const pw = two ? 44 : 50;
-    const bmcX = cw - (two ? 54 : 58);
-
-    // switch geometry: one labeled port per cable, in host order
-    const SPW = 52, SPG = 6;
-    const torPorts = { torA: [], torB: [] };
-    lab.nodes.forEach((nd, i) => ports.forEach((p) => torPorts[p[2]].push({ i, nd, p })));
-    const swW = (k) => Math.max(200, k * (SPW + SPG) + 24);
-    const wA = swW(torPorts.torA.length), wB = swW(torPorts.torB.length), wO = swW(n);
-    const hostsSpan = Math.max(0, n * (cw + gap) - gap);
-    const pairW = wA + 90 + wB;
-    const x0 = 20 + Math.max(0, (hostsSpan - pairW) / 2);
-    const W = Math.max(1000, hostsSpan + 40, x0 + pairW + 20, 20 + wO + 20);
-    const SY = 84, SH = 56;
-    const torA = { x: x0, y: SY, w: wA }, torB = { x: x0 + wA + 90, y: SY, w: wB };
-    const portX = (sw, k) => sw.x + 12 + k * (SPW + SPG);
-
-    // channels: each cable gets its own horizontal lane so no two cables overlap
-    const step = 6;
-    const topCables = n * ports.length;
-    const bandTop = SY + SH + 26;
-    const HY = bandTop + topCables * step + 34;
-    const oobY = HY + HH + 26 + n * step + 26;
-    const oob = { x: 20 + Math.max(0, (hostsSpan - wO) / 2), y: oobY, w: wO };
-    const H = oobY + SH + 30;
-    const O = (x1, y1, x2, y2, ym, cls) => `<path d="M${x1} ${y1} V${ym} H${x2} V${y2}" class="${cls}"/>`;
-    const portLbl = (v) => String(v || '').replace(/^Ethernet/i, 'Eth').replace(/^GigabitEthernet/i, 'Gi');
-
-    let s = `<svg class="diagram" viewBox="0 0 ${W} ${H + 120}" style="min-width:${Math.round(W * 0.72)}px">`;
-    const coreX = x0 + pairW / 2;
-    s += R(coreX - 110, 12, 220, 40, 'svc') + T(coreX, 30, 'Upstream / core network', 't-title', 'middle') + T(coreX, 45, 'Routed gateways for all VLANs', 't-muted', 'middle');
-    s += O(coreX - 40, 52, torA.x + wA / 2, SY, 68, 'wire') + O(coreX + 40, 52, torB.x + wB / 2, SY, 68, 'wire');
-    s += L(torA.x + wA, SY + 20, torB.x, SY + 20, 'peer') + T(torA.x + wA + 45, SY + 12, 'MLAG / vPC', 't-muted', 'middle');
-
-    const swBox = (sw, g, list, portsOnTop) => {
-      const down = fail.tors.has(sw.id);
-      let h = R(g.x, g.y, g.w, SH, 'sw' + (down ? ' down' : '')) + T(g.x + 10, g.y + (portsOnTop ? SH - 10 : 18), sw.name, 't-title') + T(g.x + g.w - 10, g.y + (portsOnTop ? SH - 10 : 18), sw.role, 't-muted', 'end');
-      list.forEach((c, k) => {
-        const px = portX(g, k), py = portsOnTop ? g.y - 8 : g.y + SH - 22;
-        h += `<rect x="${px}" y="${py}" width="${SPW}" height="22" rx="3" class="port"/>` + T(px + SPW / 2, py + 15, portLbl(c.label), 't-mono', 'middle').replace('class="', 'style="font-size:9.5px" class="');
-      });
-      return G('switch', sw.id, h);
-    };
-    const swA = lab.switches.find((x) => x.id === 'torA'), swB = lab.switches.find((x) => x.id === 'torB'), swO = lab.switches.find((x) => x.id === 'oob');
-    s += swBox(swA, torA, torPorts.torA.map((c) => ({ label: c.nd[c.p[3]] })), false);
-    s += swBox(swB, torB, torPorts.torB.map((c) => ({ label: c.nd[c.p[3]] })), false);
-    s += swBox(swO, oob, lab.nodes.map((nd) => ({ label: nd.oobPort })), true);
-
-    // data cables (up to the ToRs)
-    const top = [];
-    ['torA', 'torB'].forEach((sid) => {
-      const g = sid === 'torA' ? torA : torB;
-      torPorts[sid].forEach((c, k) => top.push({ tx: portX(g, k) + SPW / 2, bx: hx(c.i) + c.p[1] + pw / 2, sid, c }));
-    });
-    const tl = laneOrder(top);
-    top.forEach((t, i) => {
-      const isDown = fail.tors.has(t.sid) || fail.nodes.has(t.c.nd.id);
-      s += O(t.tx, SY + SH, t.bx, HY - 12, bandTop + tl[i] * step, isDown ? 'wire-down' : (t.sid === 'torA' ? 'wire-a' : 'wire-b'));
-    });
-    // BMC cables (down to the OOB switch)
-    const bot = lab.nodes.map((nd, i) => ({ tx: hx(i) + bmcX + 22, bx: portX(oob, i) + SPW / 2 }));
-    const bl = laneOrder(bot);
-    bot.forEach((b, i) => { s += O(b.tx, HY + HH + 11, b.bx, oobY - 8, HY + HH + 26 + bl[i] * step, 'wire-ipmi'); });
-
-    lab.nodes.forEach((nd, i) => {
-      const x = hx(i), y = HY;
-      const down = fail.nodes.has(nd.id), cvmDown = fail.cvms.has(nd.id);
-      const vms = vmsOn(nd.id).length + (pcOn(nd.id) ? 1 : 0);
-      let h = G('node', nd.id, R(x, y, cw, HH, 'host' + (down ? ' down' : '')) + T(x + 10, y + HH - 12, nd.name, 't-title'));
-      ports.forEach((p) => { h += R(x + p[1], y - 12, pw, 22, 'port', 4) + T(x + p[1] + pw / 2, y + 3, p[0], 't-small', 'middle').replace('class="', p[0].length > 5 ? 'style="font-size:9px" class="' : 'class="'); });
-      h += R(x + bmcX, y + HH - 11, 44, 22, 'ipmi', 4) + T(x + bmcX + 22, y + HH + 4, bmcLbl, 't-small', 'middle');
-      h += T(x + cw - 8, y + HH - 16, 'BMC ' + nd.ipmiIp, 't-mono t-muted', 'end').replace('class="', 'style="font-size:9px" class="');
-      const cvmBox = (cx, w) => G('cvm', nd.id, R(cx, y + 158, w, 74, 'cvm' + (cvmDown || down ? ' down' : '')) + T(cx + w / 2, y + 176, 'CVM', 't-title', 'middle') + T(cx + 6, y + 194, 'eth0', 't-muted t-small') + T(cx + 6, y + 207, nd.cvmIp, 't-mono') + T(cx + 6, y + 224, 'eth1 192.168.5.2', 't-small'));
-      const uvmBox = (cx, w) => G('vmsof', nd.id, R(cx, y + 158, w, 74, 'uvm' + (down ? ' down' : '')) + T(cx + w / 2, y + 184, 'User VMs', 't-small t-title', 'middle') + T(cx + w / 2, y + 206, vms, 't-title', 'middle').replace('t-title', 't-title" style="font-size:20px') + T(cx + w / 2, y + 224, 'on this host', 't-muted', 'middle'));
-      if (two) {
-        const bw = 96, b0 = x + 8, b1 = x + 112;
-        h += L(x + 30, y + 10, b0 + 30, y + 48, 'wire') + L(x + 78, y + 10, b0 + 66, y + 48, 'wire');
-        h += L(x + 134, y + 10, b1 + 30, y + 48, 'wire') + L(x + 182, y + 10, b1 + 66, y + 48, 'wire');
-        h += G('netcfg', 'bond', R(b0, y + 48, bw, 36, 'br') + T(b0 + bw / 2, y + 63, 'br0-up bond', 't-small t-title', 'middle') + T(b0 + bw / 2, y + 77, lab.network.bondMode, 't-muted', 'middle'));
-        h += G('netcfg', 'bond1', R(b1, y + 48, bw, 36, 'uvm') + T(b1 + bw / 2, y + 63, 'br1-up bond', 't-small t-title', 'middle') + T(b1 + bw / 2, y + 77, lab.network.vmBondMode, 't-muted', 'middle'));
-        h += L(b0 + bw / 2, y + 84, b0 + bw / 2, y + 96, 'wire') + L(b1 + bw / 2, y + 84, b1 + bw / 2, y + 96, 'wire');
-        h += G('netcfg', 'vs', R(b0, y + 96, bw, 42, 'br') + T(b0 + bw / 2, y + 113, 'br0 / ' + vs0, 't-small t-title', 'middle') + T(b0 + bw / 2, y + 130, nd.hostIp, 't-mono', 'middle'));
-        h += G('netcfg', 'vs1', R(b1, y + 96, bw, 42, 'uvm') + T(b1 + bw / 2, y + 113, 'br1 / ' + vs1, 't-small t-title', 'middle') + T(b1 + bw / 2, y + 130, 'VM traffic only', 't-muted', 'middle'));
-        h += L(b0 + bw / 2, y + 138, b0 + bw / 2, y + 158, 'wire') + L(b1 + bw / 2, y + 138, b1 + bw / 2, y + 158, 'wire');
-        h += cvmBox(b0, bw) + uvmBox(b1, bw);
-        h += L(b0 + bw / 2, y + 232, b0 + bw / 2, y + 246, 'wire');
-        h += R(b0, y + 246, bw, 36, 'svc') + T(b0 + bw / 2, y + 261, 'virbr0', 't-small', 'middle') + T(b0 + bw / 2, y + 275, '192.168.5.1', 't-mono t-muted', 'middle');
-        h += T(b1 + bw / 2, y + 258, 'Host and CVM', 't-muted', 'middle') + T(b1 + bw / 2, y + 272, `use ${vs0}`, 't-muted', 'middle');
-      } else {
-        h += L(x + 39, y + 10, x + 69, y + 50, 'wire') + L(x + 99, y + 10, x + 99, y + 50, 'wire');
-        h += G('netcfg', 'bond', R(x + 10, y + 50, cw - 20, 28, 'br') + T(x + cw / 2, y + 68, 'br0-up bond: ' + lab.network.bondMode, 't-small', 'middle'));
-        h += L(x + cw / 2, y + 78, x + cw / 2, y + 96, 'wire');
-        h += G('netcfg', 'vs', R(x + 10, y + 96, cw - 20, 42, 'br') + T(x + cw / 2, y + 113, 'br0  (virtual switch ' + vs0 + ')', 't-small t-title', 'middle') + T(x + cw / 2, y + 130, 'AHV host ' + nd.hostIp, 't-mono', 'middle'));
-        h += L(x + 56, y + 138, x + 56, y + 158, 'wire') + L(x + 149, y + 138, x + 149, y + 158, 'wire');
-        h += cvmBox(x + 10, 92) + uvmBox(x + 108, 82);
-        h += L(x + 56, y + 232, x + 56, y + 246, 'wire');
-        h += R(x + 10, y + 246, cw - 20, 34, 'svc') + T(x + cw / 2, y + 261, 'virbr0  192.168.5.1', 't-small', 'middle') + T(x + cw / 2, y + 274, 'internal host to CVM link', 't-muted', 'middle').replace('class="', 'style="font-size:9.5px" class="');
-      }
-      s += h;
-    });
-
-    const ly = H + 20;
-    s += T(20, ly, 'Networks (click to edit)', 't-title');
-    const chips = [
-      { type: 'netcfg', id: 'mgmt', label: `Mgmt VLAN ${lab.network.mgmtVlan}  ${lab.network.mgmtSubnet}  (${lab.network.mgmtTagging})${two ? '  on ' + vs0 : ''}`, cls: 'br' },
-      { type: 'netcfg', id: 'ipmi', label: `IPMI VLAN ${lab.network.ipmiVlan}  ${lab.network.ipmiSubnet}`, cls: 'ipmi' }
-    ].concat(lab.network.vmNetworks.map((v) => ({ type: 'vmnet', id: v.id, label: `${v.name}  ${vlanText(v)}  ${v.subnet}${two ? '  on ' + (v.vs || 'vs0') : ''}`, cls: 'uvm' })));
-    let cx = 20, cy = ly + 12;
-    chips.forEach((c) => {
-      const w = c.label.length * 6.4 + 20;
-      if (cx + w > W - 20) { cx = 20; cy += 34; }
-      s += G(c.type, c.id, R(cx, cy, w, 26, c.cls, 13) + T(cx + w / 2, cy + 17, c.label, 't-small', 'middle'));
-      cx += w + 10;
-    });
-    s += '</svg>';
+    // host uplinks: the port name depends on the node type and its NIC cards
+    const plan = portPlan(), swName = (id) => (lab.switches.find((x) => x.id === id) || {}).name || id;
+    const ports = (two ? [['A1', 'torA', 'torAPort'], ['B1', 'torB', 'torBPort'], ['A2', 'torA', 'torAPort2'], ['B2', 'torB', 'torBPort2']] : [['25G-A', 'torA', 'torAPort'], ['25G-B', 'torB', 'torBPort']])
+      .map((p, i) => ({ name: plan && plan.ports[i] ? plan.ports[i].name : p[0], sw: p[1], field: p[2], swName: swName(p[1]) }));
+    const s = window.NBL_ISO.network(Object.assign(isoCtx(), { sel, ports, vlanText }));
     const text = two
       ? `Each AHV host has four 25GbE ports in two bonds, with one port of each bond on each ToR. br0-up (${esc(lab.network.bondMode)}) backs ${esc(vs0)} and carries the AHV host, CVM and management VLAN. br1-up (${esc(lab.network.vmBondMode)}) backs ${esc(vs1)} and carries only user VM VLANs, which keeps storage replication traffic separate from VM traffic. Each CVM also has a private link to its own host through virbr0. MTU ${esc(lab.network.mtu)}.`
       : `Each AHV host connects both 25GbE ports to one bond (br0-up) on bridge br0, which backs virtual switch ${esc(vs0)}. The CVM and AHV host share the management VLAN. Each CVM also has a private link to its own host on 192.168.5.0/24 through virbr0, which never leaves the host. MTU ${esc(lab.network.mtu)}.`;

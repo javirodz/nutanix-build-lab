@@ -415,6 +415,118 @@
     return `<div class="iso-wrap">${sc.wrap(s, 26)}</div><div class="ilegend">${legend}</div><div class="mcards">${cards}</div>`;
   }
 
+  /* ---------- network scene ---------- */
+  /* Physical switches on a platform behind, the virtual switch as a slab that every host stands on, subnets at the front.
+     Every cable has its own lane, so no two cables run over each other. */
+  function network(ctx) {
+    const lab = ctx.lab, nw = lab.network, nodes = lab.nodes, n = nodes.length, two = nw.layout === '2x2';
+    const sc = Scene(9), obj = objOf(ctx), ports = ctx.ports, vsName = (v) => String(v).split(' ')[0];
+    const vs0 = vsName(nw.virtualSwitch), vs1 = vsName(nw.vmSwitch || 'vs1');
+    const SLAB = 2.4, zTop = two ? SLAB * 2 : SLAB; // switches and hosts share one floor height, so cables stay flat
+    const W = 13, D = 12, H = 5, GR = 6.5, MAX = 8;
+    // past the limit the last block counts the remaining hosts (all are in the table below)
+    const shown = n > MAX ? MAX - 1 : n, blocks = shown + (n > shown ? 1 : 0);
+    const cols = blocks <= 3 ? Math.max(blocks, 1) : blocks <= 4 ? 4 : Math.ceil(blocks / 2), rows = Math.max(Math.ceil(blocks / cols), 1);
+    const G = rows > 1 ? 9 : 5; // with two rows, the cables of the front row run between the hosts of the back row
+    const nodesW = cols * (W + G) - (rows > 1 ? 4 : G), nodesD = rows * (D + GR) - GR, pw = Math.max(nodesW + 6, 48);
+    const at = (i) => [(pw - nodesW) / 2 + (i % cols) * (W + G), 3 + Math.floor(i / cols) * (D + GR)];
+    let s = '';
+
+    // subnets
+    const nets = [{ type: 'netcfg', id: 'mgmt', name: 'Management', vlan: 'VLAN ' + nw.mgmtVlan + (nw.mgmtTagging === 'Tagged' ? ', tagged' : ', untagged'), subnet: nw.mgmtSubnet, vs: vs0 }]
+      .concat(nw.vmNetworks.map((v) => ({ type: 'vmnet', id: v.id, name: v.name, vlan: ctx.vlanText(v), subnet: v.subnet, vs: two && v.vs !== 'vs0' ? vs1 : vs0 })));
+    const ND = 5, NH = 6.4, per = Math.max(1, Math.floor((pw - 2) / 18)), nWid = Math.min(26, (pw - 4 - (per - 1) * 2) / per);
+    const nShown = nets.length > MAX ? MAX - 1 : nets.length, nBlocks = nShown + (nets.length > nShown ? 1 : 0), nRows = Math.ceil(nBlocks / per);
+    const ny = 3 + nodesD + 6.5, pd = ny + nRows * (ND + 6.5) - 6.5 + 2.5;
+
+    // physical switches: TOR-A, TOR-B and out-of-band, one cable per host port
+    const down = (id) => ctx.fail.tors.has(id), swG = 5, swW = (pw - 4 - swG * 2) / 3, SD = 5, SH = 5.4;
+    const kinds = ['torA', 'torB', 'oob'], swX = (id) => 2 + kinds.indexOf(id) * (swW + swG);
+    const cables = [];
+    for (let i = 0; i < shown; i++) {
+      const nd = nodes[i], [x] = at(i), list = ports.map((p) => p.sw).concat('oob');
+      list.forEach((id, k) => cables.push({ id, i, k, nd, front: i >= cols, bx: i >= cols ? x + W + 1 + k * 0.75 : x + 2 + k * (W - 4) / (list.length - 1) }));
+    }
+    kinds.forEach((id) => {
+      const own = cables.filter((c) => c.id === id).sort((a, b) => a.bx - b.bx);
+      own.forEach((c, k) => { c.tx = swX(id) + (k + 1) * swW / (own.length + 1); });
+    });
+    // keep the straight runs apart where a cable leaves a switch right in line with another cable's host port
+    cables.forEach((c) => { let t = 0; while (t++ < 20 && cables.some((o) => o !== c && Math.abs(o.bx - c.tx) < 0.3)) c.tx += 0.17; });
+    const left = cables.filter((c) => c.bx < c.tx).sort((a, b) => a.tx - b.tx), right = cables.filter((c) => c.bx >= c.tx).sort((a, b) => b.tx - a.tx);
+    const step = cables.length > 24 ? 0.45 : 0.6, laneD = cables.length * step;
+    const laneEnd = -8.2, swY = laneEnd - laneD - 2.5 - SD, coreY = swY - 8.5, floorY = coreY - 5.5; // the hosts hide the floor just behind them, so lanes stop before that
+    left.concat(right).forEach((c, k) => { c.lane = laneEnd - laneD + (k + 0.5) * step; });
+
+    s += sc.box(0, floorY, 0, pw, laneEnd + 3 - floorY, zTop, 'm-base');
+    // virtual switches: one slab each, under every host
+    const slab = (z, id, mat, texts) => obj('netcfg', id, sc.box(0, 0, z, pw, pd, SLAB, mat) + sc.label(0, pd, z, pw, SLAB, texts, 'left', 't-face t-inv', { max: 13 }));
+    const full = (vs, br, mode, use) => [`Virtual switch ${vs} (${br}): ${use}, ${mode}`, `Virtual switch ${vs} (${br}), ${mode}`, `Virtual switch ${vs}`, vs];
+    if (two) s += slab(0, 'vs1', 'm-vs1', full(vs1, 'br1', nw.vmBondMode, 'VM traffic only'));
+    s += slab(zTop - SLAB, 'vs', 'm-pool', full(vs0, 'br0', nw.bondMode, two ? 'hosts and CVMs' : 'hosts, CVMs and VMs'));
+
+    sc.lift = zTop;
+    const mid = (id) => swX(id) + swW / 2, path = (pts, cls) => sc.path(pts.map((p) => [p[0], p[1], 0]), 'icable ' + cls);
+    ['torA', 'torB'].forEach((id) => { s += path([[mid(id), coreY], [mid(id), swY]], 'c-up' + (down(id) ? ' is-down' : '')); });
+    s += path([[swX('torA') + swW, swY + SD / 2], [swX('torB'), swY + SD / 2]], 'c-peer');
+    cables.forEach((c) => {
+      const [x, y] = at(c.i), bad = down(c.id) || ctx.fail.nodes.has(c.nd.id);
+      const pts = [[c.tx, swY + SD], [c.tx, c.lane], [c.bx, c.lane]];
+      // front row: down the gap beside the back row, then into the side of the host
+      if (c.front) pts.push([c.bx, y + 2 + c.k * 1.6], [x + W, y + 2 + c.k * 1.6]); else pts.push([c.bx, y]);
+      s += path(pts, { torA: 'c-a', torB: 'c-b', oob: 'c-o' }[c.id] + (bad ? ' is-down' : ''));
+    });
+    s += sc.box(swX('torA'), coreY - 4, 0, swX('torB') + swW - swX('torA'), 4, 3.4, 'm-svc') +
+      sc.label(swX('torA'), coreY, 0, swX('torB') + swW - swX('torA'), 3.4, ['Upstream core network, routed gateways for all VLANs', 'Upstream core, gateways for all VLANs', 'Upstream core network'], 'left', 't-face', { max: 13 });
+    kinds.forEach((id) => {
+      const sw = lab.switches.find((x) => x.id === id); if (!sw) return;
+      s += obj('switch', id, sc.box(swX(id), swY, 0, swW, SD, SH, (id === 'oob' ? 'm-oob' : 'm-switch') + (down(id) ? ' is-down' : '')) +
+        sc.stack(swX(id), swY + SD, 0, swW, SH, sw.name, id === 'oob' ? [['IPMI, VLAN ' + nw.ipmiVlan, 'VLAN ' + nw.ipmiVlan]] : [[sw.role, 'Data']], down(id) ? 't-bad' : id === 'oob' ? 't-on' : 't-inv'));
+    });
+
+    // hosts, back to front
+    Array.from({ length: blocks }, (_, i) => i).sort((a, b) => { const p = at(a), q = at(b); return (p[0] + p[1]) - (q[0] + q[1]); }).forEach((i) => {
+      const [x, y] = at(i), nd = nodes[i];
+      if (i >= shown) {
+        const rest = nodes.slice(shown), bad = rest.some((r) => ctx.fail.nodes.has(r.id));
+        s += `<g><title>${esc(rest.map((r) => r.name).join(', '))}</title>` + nodeBlock(sc, { x, y, w: W, d: D, h: H, name: '+' + rest.length + ' nodes', sub: 'Listed below', drives: 0, down: bad }) + '</g>';
+        return;
+      }
+      const nodeDown = ctx.fail.nodes.has(nd.id), cvmDown = nodeDown || ctx.fail.cvms.has(nd.id), rh = (H - 0.9) / 2;
+      let b = nodeBlock(sc, { x, y, w: W, d: D, h: H, name: nd.name, drives: 0, down: nodeDown });
+      [['AHV ' + nd.hostIp, nd.hostIp], ['CVM ' + nd.cvmIp, nd.cvmIp]].forEach((t, k) => { b += sc.label(x + W, y + D, 0.9 + rh * (1 - k), D, rh, t, 'right', 't-face t-dim'); });
+      // uplink ports along the back edge, in the color of the switch they go to
+      const pwid = (W - 2) / ports.length;
+      ports.forEach((p, k) => { b += `<g><title>${esc(p.name + ' to ' + p.swName + ' ' + (nd[p.field] || ''))}</title>` + sc.box(x + 1 + k * pwid + 0.3, y + 0.5, H, pwid - 0.6, 1.4, 0.5, p.sw === 'torA' ? 'm-pa' : 'm-pb') + '</g>'; });
+      const vms = ctx.vmsOn(nd.id).length + (ctx.pcOn(nd.id) ? 1 : 0);
+      s += obj('node', nd.id, b) + obj('cvm', nd.id, `<title>CVM on ${esc(nd.name)}</title>` + sc.pawn(x + 3.6, y + 7.4, H, 'm-cvm' + (cvmDown ? ' is-down' : ''), 'CVM', 1.1)) +
+        obj('vmsof', nd.id, `<title>User VMs on ${esc(nd.name)}</title>` + sc.pawn(x + 9.2, y + 7.4, H, 'm-vm' + (nodeDown ? ' is-down' : ''), vms + (vms === 1 ? ' VM' : ' VMs'), 1.1));
+    });
+    if (!n) s += sc.label(0, 3 + D / 2 + 2, 0, pw, 4, 'No nodes yet', 'top', 't-face t-inv', { max: 14, align: 'middle' });
+
+    for (let i = 0; i < nBlocks; i++) {
+      const x = 2 + (i % per) * (nWid + 2), y = ny + Math.floor(i / per) * (ND + 6.5), v = nets[i], box = sc.box(x, y, 0, nWid, ND, NH, 'm-net');
+      s += i < nShown ? obj(v.type, v.id, `<title>${esc(v.name)}</title>` + box + sc.stack(x, y + ND, 0, nWid, NH, v.name, [two ? [v.vlan + ' on ' + v.vs, v.vlan] : v.vlan, v.subnet], 't-on'))
+        : '<g>' + box + sc.stack(x, y + ND, 0, nWid, NH, '+' + (nets.length - nShown) + ' subnets', ['Listed below'], 't-on') + '</g>';
+    }
+    sc.lift = 0;
+
+    const swNm = (id) => (lab.switches.find((x) => x.id === id) || {}).name || id;
+    const legend = '<div class="ilegend">' + lg('c-a', esc(swNm('torA')) + ' cable') + lg('c-b', esc(swNm('torB')) + ' cable') + lg('c-o', 'IPMI cable') + lg('c-peer', 'MLAG / vPC') +
+      `<span><i class="lg-pool"></i>${esc(vs0)}</span>` + (two ? `<span><i class="lg-vs1"></i>${esc(vs1)}</span>` : '') + '<span><i class="lg-net"></i>Subnet</span><span><i class="lg-cvm"></i>CVM</span><span><i class="lg-vm"></i>User VMs</span></div>';
+    const upl = (list) => list.map((p) => p.name + ' to ' + p.swName).join(', ');
+    const cards = '<div class="mcards">' +
+      card('Virtual switch ' + vs0, row('Bridge', 'br0', ['netcfg', 'vs']) + row('Uplink bond', 'br0-up, ' + nw.bondMode, ['netcfg', 'bond']) + row('Uplinks', upl(ports.slice(0, 2))) + row('Carries', two ? 'AHV hosts and CVMs' : 'AHV hosts, CVMs and user VMs') + row('MTU', nw.mtu)) +
+      (two ? card('Virtual switch ' + vs1, row('Bridge', 'br1', ['netcfg', 'vs1']) + row('Uplink bond', 'br1-up, ' + nw.vmBondMode, ['netcfg', 'bond1']) + row('Uplinks', upl(ports.slice(2))) + row('Carries', 'User VMs only') + row('MTU', nw.mtu)) : '') +
+      card('Subnets', nets.map((v) => row(v.name, [v.vlan, v.subnet].concat(two ? v.vs : []).join(', '), [v.type, v.id])).join('') + row('IPMI', 'VLAN ' + nw.ipmiVlan + ', ' + nw.ipmiSubnet, ['netcfg', 'ipmi'])) +
+      card('Inside every host', row('Internal bridge', 'virbr0') + row('AHV side', '192.168.5.1') + row('CVM side', 'eth1, 192.168.5.2') + row('Use', 'Private host to CVM link, never leaves the host')) + '</div>';
+    const th = ['Node', 'AHV host', 'CVM', 'IPMI'].concat(ports.map((p) => p.name + ' to ' + p.swName), 'IPMI to ' + swNm('oob'));
+    const table = n ? `<div class="ntable"><table class="grid"><thead><tr>${th.map((t) => `<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>` + nodes.map((nd) =>
+      `<tr class="click${ctx.sel && ctx.sel.type === 'node' && ctx.sel.id === nd.id ? ' sel' : ''}" data-type="node" data-id="${esc(nd.id)}"><td><b>${esc(nd.name)}</b></td>` +
+      [nd.hostIp, nd.cvmIp, nd.ipmiIp].concat(ports.map((p) => nd[p.field]), nd.oobPort).map((v) => `<td class="mono">${esc(v || 'Not set')}</td>`).join('') + '</tr>').join('') + '</tbody></table></div>' : '';
+    return `<div class="iso-wrap">${sc.wrap(s, 26)}</div>` + legend + cards + table;
+  }
+
   /* ---------- tutorial: RF2 write path ---------- */
   const TOURS = {
     write: {
@@ -531,6 +643,7 @@
     overview,
     management,
     storage,
+    network,
     tour: tourView,
     setStep: (k) => { tour.step = Math.max(0, Math.min(TOURS[tour.id].steps.length - 1, k)); },
     step: () => tour.step

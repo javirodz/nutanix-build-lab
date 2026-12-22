@@ -355,6 +355,7 @@ svg.rear.art .p-off { fill: #0f0f10; stroke: #8e8e93; }
   --drv-t: #c9d7e6; --drv-l: #9fb3c8; --drv-r: #8aa0b7;
   --op-t: #fde7c4; --op-l: #f5c98a; --op-r: #e9b56d;
   --ex-t: #d6ecd9; --ex-l: #acd4b3; --ex-r: #94c49c;
+  --vs-t: #7f9fd6; --vs-l: #40659f; --vs-r: #335284; --net-t: #dbe8fb; --net-l: #b5cff3; --net-r: #9dbbe6;
   --pw-cvm: #7d5cc6; --pw-vm: #3f73c4; --pw-pc: #b5622a;
   --flow: #d97a3a; --flow-ok: #2f8f5b; --hl: #f59e0b;
 }
@@ -369,6 +370,7 @@ svg.rear.art .p-off { fill: #0f0f10; stroke: #8e8e93; }
   --drv-t: #6c86a3; --drv-l: #566e89; --drv-r: #4a5f76;
   --op-t: #b88a45; --op-l: #9a7238; --op-r: #835f2d;
   --ex-t: #4f8a5a; --ex-l: #41744b; --ex-r: #36623f;
+  --vs-t: #2b4878; --vs-l: #233b64; --vs-r: #1c3052; --net-t: #5a83bd; --net-l: #48699c; --net-r: #3c5985;
   --flow: #f2a46b; --flow-ok: #5fd38f;
 }
 .iso-wrap { background: var(--iso-bg); border-radius: 12px; margin: 6px 0 10px; overflow-x: auto; }
@@ -466,3 +468,14 @@ svg.iso .iobj.sel polygon { stroke: var(--sel); stroke-width: 2.2; }
 .m-ctr.ib-t { fill: var(--op-t); } .m-ctr.ib-l { fill: var(--op-l); } .m-ctr.ib-r { fill: var(--op-r); }
 .k-sana { stroke: var(--link-a); border-color: var(--link-a); } .k-sanb { stroke: var(--link-b); border-color: var(--link-b); }
 .lg-pool { background: var(--pool-l); } .lg-ctr { background: var(--op-l); }
+
+/* network view */
+.m-vs1.ib-t { fill: var(--vs-t); } .m-vs1.ib-l { fill: var(--vs-l); } .m-vs1.ib-r { fill: var(--vs-r); }
+.m-net.ib-t { fill: var(--net-t); } .m-net.ib-l { fill: var(--net-l); } .m-net.ib-r { fill: var(--net-r); }
+.m-pa { fill: var(--link-a); } .m-pb { fill: var(--link-b); }
+.icable.c-o { stroke: var(--ipmi); stroke-dasharray: 5 4; } .icable.c-up { stroke: var(--sw); } .icable.c-peer { stroke: var(--sw); stroke-width: 3; }
+.c-a { border-color: var(--link-a); } .c-b { border-color: var(--link-b); } .c-o { border-color: var(--ipmi); } .c-peer { border-color: var(--sw); }
+.ilegend i.lg-line.c-o { border-top-style: dashed; } .ilegend i.lg-line.c-peer { border-top-width: 3px; }
+.it.t-bad { fill: var(--bad); }
+.lg-vs1 { background: var(--vs-l); } .lg-net { background: var(--net-l); }
+.ntable { overflow-x: auto; margin-top: 14px; }
