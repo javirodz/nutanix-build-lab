@@ -346,65 +346,11 @@
   const nodeRU = (id) => rackLayout().ruOf[id] || 'not racked';
 
   VIEWS.physical = function () {
-    const rk = rackLayout(), bi = rk.bi;
+    const rk = rackLayout();
     // Show only the occupied part of the rack: U42 down to the lowest node, plus one free unit below it.
-    const minU = Math.max(1, rk.lowest - 1), shownU = RACK_UNITS - minU + 1;
-    const U = 20, top = 24, x0 = 50, rw = 330, gap = minU > 1 ? 26 : 0;
-    const uy = (u) => top + (RACK_UNITS - u) * U;
-    const rackH = shownU * U;
-    let s = `<svg class="diagram" viewBox="0 0 ${x0 + rw + 90} ${top + rackH + gap + 30}">`;
-    s += R(x0 - 10, top - 10, rw + 20, rackH + 20, 'rack', 4);
-    for (let u = RACK_UNITS; u >= minU; u--) {
-      s += `<rect x="${x0}" y="${uy(u)}" width="${rw}" height="${U}" class="unit"/>`;
-      s += T(x0 - 16, uy(u) + 14, u, 't-muted t-small', 'end');
-    }
-    const swU = { torA: 42, torB: 41, oob: 40 };
-    lab.switches.forEach((sw) => {
-      const su = swU[sw.id] || 39, y = uy(su) + 1;
-      let inner = R(x0 + 2, y, rw - 4, U - 2, 'sw', 3) + T(x0 + 10, y + 13, sw.name, 't-small t-title');
-      const ports = sw.id === 'oob' ? 24 : 32;
-      for (let p = 0; p < ports; p++) inner += `<rect x="${x0 + 90 + p * 7}" y="${y + 5}" width="5" height="8" class="port"/>`;
-      s += G('switch', sw.id, inner);
-      s += T(x0 + rw + 18, y + 13, 'U' + su, 't-mono t-small');
-    });
-    rk.blocks.forEach((blk) => {
-      const curU = blk.top, inBlock = blk.nodes;
-      const by = uy(curU) + 1, bh = bi.u * U - 2;
-      if (bi.n > 1) s += G('hardware', 'hw', R(x0 + 2, by, rw - 4, bh, 'sw', 3));
-      s += T(x0 + rw + 18, by + Math.min(bh / 2 + 4, 13), ruLabel(blk.top, blk.bot), 't-mono t-small');
-      const cwid = (rw - 4) / bi.n;
-      inBlock.forEach((n, k) => {
-        const down = fail.nodes.has(n.id);
-        const nx = x0 + 2 + k * cwid + (bi.n > 1 ? 2 : 0), nw = cwid - (bi.n > 1 ? 4 : 0), ny = by + (bi.n > 1 ? 2 : 0), nh = bh - (bi.n > 1 ? 4 : 0);
-        let inner = R(nx, ny, nw, nh, 'node-box' + (down ? ' down' : ''), 3);
-        inner += `<circle cx="${nx + 9}" cy="${ny + 8}" r="3" class="${down ? 'led-bad' : 'led-ok'}"/>`;
-        inner += T(nx + 17, ny + 12, n.name, 't-small t-title');
-        const drives = isExt() ? 0 : nodeDrives(), wide = bi.u === 1 && bi.n === 1;
-        // A right-hand note only fits beside the host name in wide slots; narrow 2U2N or 2U4N slots put it on a second line.
-        const besideName = (txt) => nw - 17 - n.name.length * 6.5 - 8 >= txt.length * 5.5;
-        const note = (txt) => besideName(txt) ? T(nx + nw - 6, ny + 12, txt, 't-muted t-small', 'end') : (nh >= 28 ? T(nx + 17, ny + 25, txt, 't-muted t-small') : '');
-        if (isExt()) inner += note('boot only');
-        const bw = wide ? 10 : 8, bhh = wide ? 12 : 8, sx = wide ? 13 : 10, sy = wide ? 14 : 10;
-        const bx0 = wide ? nx + 105 : nx + 5, by0 = wide ? ny + 2 : ny + 15;
-        const cols = Math.max(1, Math.floor(((wide ? nw - 110 : nw - 8)) / sx));
-        const rows = Math.max(1, Math.floor((ny + nh - by0 + 1) / sy));
-        const shown = Math.min(drives, cols * rows);
-        for (let d = 0; d < shown; d++) inner += `<rect x="${bx0 + (d % cols) * sx}" y="${by0 + Math.floor(d / cols) * sy}" width="${bw}" height="${bhh}" rx="1.5" class="bay${d >= lab.hardware.diskCount ? ' hdd' : ''}"/>`;
-        if (drives > shown) inner += besideName('+' + (drives - shown)) ? T(nx + nw - 4, ny + 12, '+' + (drives - shown), 't-muted t-small', 'end') : '';
-        s += G('node', n.id, inner);
-      });
-    });
-    if (rk.overflow) s += T(x0 + rw / 2, uy(minU) + 14, rk.overflow + ' node(s) do not fit in this rack', 't-small', 'middle');
-    if (minU > 1) {
-      // Torn-edge marker for the hidden empty units below the cluster.
-      const yb = top + rackH + 10;
-      let zz = `M${x0 - 10} ${yb}`;
-      for (let i = 0, x = x0 - 10; x < x0 + rw + 10; i++) { x = Math.min(x + 12, x0 + rw + 10); zz += ` L${x} ${yb + (i % 2 ? 0 : 6)}`; }
-      s += `<path d="${zz}" class="wire" />`;
-      s += T(x0 + rw / 2, yb + 22, 'U1 to U' + (minU - 1) + ' empty (' + (minU - 1) + 'U free), not shown', 't-muted t-small', 'middle');
-    }
-    s += T(x0 + rw / 2, top + rackH + gap + 24, '42U rack, front view (' + (platform() ? platform().formFactor + ' ' + platform().model : 'generic 1U nodes') + ')', 't-muted', 'middle');
-    s += '</svg>';
+    const minU = Math.max(1, rk.lowest - 1), pf = platform();
+    const s = window.NBL_ISO.rack(Object.assign(isoCtx(), { sel, rack: Object.assign(rk, { minU, units: RACK_UNITS }) })) +
+      `<p class="small muted rknote">${RACK_UNITS}U rack, front view (${esc(pf ? pf.formFactor + ' ' + pf.model : 'generic 1U nodes')}).${minU > 1 ? ` U1 to U${minU - 1} are empty (${minU - 1}U free) and not shown.` : ''}${rk.overflow ? ` <b class="bad">${plural(rk.overflow, 'node')} do${rk.overflow === 1 ? 'es' : ''} not fit in this rack.</b>` : ''}</p>`;
 
     const two = lab.network.layout === '2x2', rlT = rk;
     let t = `<table class="grid"><thead><tr><th>Node</th><th>RU</th><th>TOR-A${two ? ' (vs0 / vs1)' : ''}</th><th>TOR-B${two ? ' (vs0 / vs1)' : ''}</th><th>OOB</th><th>AHV host</th><th>CVM</th><th>IPMI</th></tr></thead><tbody>`;
@@ -440,7 +386,7 @@
         (plan ? `<p class="muted" style="font-size:12.5px;margin:0">Data uplinks: ${esc(plan.ports.map((q) => q.name).join(', '))}. ${plan.kind === 'aiom' ? 'AIOM ports are used for data; AIOM port 1 is shared with IPMI.' : (plan.used.length > 1 ? 'Each bond spans two NIC cards, so a card failure does not take down a bond.' : 'Both uplinks are on NIC 1; pick four uplinks or a second card for card-level redundancy.')}${plan.ports.some((q) => q.extra) ? ' The AIOM has only two ports, so NIC 1 carries the second bond.' : ''} ${rl.notes ? esc(rl.notes) : ''}</p>` : '') + '</div>';
     }
     return head('Physical view', `${lab.nodes.length} ${esc(hw.model)} node${lab.nodes.length === 1 ? '' : 's'}${pl ? ' (' + esc(pl.formFactor) + ')' : ''}, two data top-of-rack switches and one out-of-band switch for IPMI. ${lab.network.layout === '2x2' ? 'Each node has two data uplinks to each ToR (one per bond)' : 'Each node has one data uplink to each ToR'} and one BMC link to the OOB switch.`, '<button class="btn" data-act="addNode">Add node</button>') +
-      `<div class="two"><div>${s}</div><div><h3 style="margin:0">Cabling and addressing</h3><p class="muted" style="margin:2px 0 0">Click a row to edit the node, its ports and IP addresses.</p>${t}${cards}</div></div>` + rear;
+      `<div class="two rkgrid"><div>${s}</div><div><h3 style="margin:0">Cabling and addressing</h3><p class="muted" style="margin:2px 0 0">Click a row to edit the node, its ports and IP addresses.</p>${t}${cards}</div></div>` + rear;
   };
 
   // host uplinks: the port name depends on the node type and its NIC cards

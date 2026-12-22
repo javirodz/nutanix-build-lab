@@ -43,6 +43,10 @@
       poly([P(x, y + d, z + h), P(x + w, y + d, z + h), P(x + w, y + d, z), P(x, y + d, z)], 'ib-l ' + mat) +
       poly([P(x + w, y, z + h), P(x + w, y + d, z + h), P(x + w, y + d, z), P(x + w, y, z)], 'ib-r ' + mat);
 
+    /* Flat panel on a front-left face: (x, z) is its bottom-left corner. */
+    self.tile = (x, y, z, w, h, cls) => poly([P(x, y, z + h), P(x + w, y, z + h), P(x + w, y, z), P(x, y, z)], 'm-tile ' + cls);
+    self.poly = (pts, cls) => poly(pts.map((p) => P(p[0], p[1], p[2])), cls);
+
     /* Outline of a floor rectangle (used for "not deployed" ghosts and focus rings). */
     self.ring = (x, y, z, w, d, cls) => poly([P(x, y, z), P(x + w, y, z), P(x + w, y + d, z), P(x, y + d, z)], cls);
 
@@ -541,6 +545,57 @@
     return `<div class="iso-wrap">${sc.wrap(s, 26)}</div>` + legend + cards + table;
   }
 
+  /* ---------- rack scene ---------- */
+  /* The front of the rack is the front-left face, with the rack unit numbers on its left post.
+     Only the occupied part is drawn; a torn lower edge marks the empty units below it. */
+  function rack(ctx) {
+    const lab = ctx.lab, rk = ctx.rack, bi = rk.bi, minU = rk.minU, sc = Scene(9), obj = objOf(ctx);
+    const U = 2.6, POST = 3.4, EW = 43, OUT = 0.4, RW = POST * 2 + EW, D = 17, F = D + OUT, x0 = POST;
+    const top = (rk.units - minU + 1) * U, zOf = (u) => (u - minU) * U;
+    // front and side panels; the torn edge replaces the floor when lower units are left out
+    const edge = (n, at) => Array.from({ length: n + 1 }, (_, i) => at(i / n, minU > 1 ? (i % 2 ? -1.6 : -0.6) : -0.6));
+    let s = sc.poly([[0, 0, top + 1], [RW, 0, top + 1], [RW, D, top + 1], [0, D, top + 1]], 'm-rack ib-t') +
+      sc.poly([[0, D, top + 1], [RW, D, top + 1]].concat(edge(24, (q, z) => [RW * (1 - q), D, z])), 'm-rack ib-l') +
+      sc.poly([[RW, D, top + 1], [RW, 0, top + 1]].concat(edge(8, (q, z) => [RW, D * q, z])), 'm-rack ib-r') +
+      sc.tile(x0, D, 0, EW + 0.4, top, 'm-rkin');
+    s += sc.label(RW, D, top - 2.4, D, 2.4, rk.units + 'U rack, front', 'right', 't-face t-dim', { max: 11 });
+    for (let u = minU; u <= rk.units; u++) s += sc.tile(x0, D, zOf(u), EW + 0.4, U, 'm-rku') + sc.tile(0, D, zOf(u), POST, U, 'm-rkn') + sc.label(0, D, zOf(u), POST, U, String(u), 'left', 't-face t-dim', { max: 11, align: 'middle' }); // the lines around each number lead the eye to its unit
+
+    // drives as a grid that fills the space it gets, all of them drawn
+    const bays = (x, z, w, h, n, hot, cls) => {
+      let g = '', rows = 1;
+      while (rows < 6 && w / Math.ceil(n / rows) < 1.25 && h / (rows + 1) > 0.8) rows++;
+      const cols = Math.ceil(n / rows), cw = Math.min(w / cols, 2.3), ch = h / rows;
+      for (let i = 0; i < n; i++) g += sc.tile(x + (i % cols) * cw + 0.12, F, z + h - (Math.floor(i / cols) + 1) * ch + 0.12, cw - 0.24, ch - 0.24, (i >= hot ? 'm-hdd' : 'm-bay') + cls);
+      return g;
+    };
+    const drives = ctx.ext() ? 0 : ctx.nodeDrives();
+    const nodeFace = (nd, x, z, w, h) => {
+      const down = ctx.fail.nodes.has(nd.id), one = bi.u === 1 && bi.n === 1, nh = one ? h : Math.min(2.3, h * 0.45), nz = z + h - nh, nw = one ? 15 : w - 1.4, cls = down ? ' is-down' : '';
+      return sc.tile(x + 0.5, F, nz + nh / 2 - 0.35, 0.7, 0.7, down ? 'm-ledbad' : 'm-led') + sc.label(x + 1.1, F, nz, nw, nh, nd.name, 'left', 't-face' + (down ? ' t-bad' : ''), { max: 12 }) +
+        (ctx.ext() ? sc.label(one ? x + 17 : x + 1.1, F, one ? nz : z + 0.2, one ? w - 18 : nw, one ? h : h - nh - 0.2, ['Boot device only', 'Boot only'], 'left', 't-face t-dim', { max: 11 })
+          : one ? bays(x + 17, z + 0.25, w - 17.6, h - 0.5, drives, lab.hardware.diskCount, cls) : bays(x + 0.5, z + 0.3, w - 1, h - nh - 0.3, drives, lab.hardware.diskCount, cls));
+    };
+
+    // equipment from the bottom up, so each chassis covers the top of the one below it
+    const items = rk.blocks.map((b) => ({ u: b.bot, draw: () => {
+      const z = zOf(b.bot) + 0.12, h = bi.u * U - 0.24, x = x0 + 0.8, w = EW - 0.8, cw = w / bi.n;
+      const box = (down) => sc.box(x, D, z, w, OUT, h, 'm-node' + (down ? ' is-down' : ''));
+      if (bi.n === 1) return obj('node', b.nodes[0].id, `<title>${esc(b.nodes[0].name + ', ' + rk.ruOf[b.nodes[0].id])}</title>` + box(ctx.fail.nodes.has(b.nodes[0].id)) + nodeFace(b.nodes[0], x, z, w, h));
+      return obj('hardware', 'hw', '<title>Chassis with ' + bi.n + ' node slots</title>' + box(false)) + b.nodes.map((nd, k) =>
+        obj('node', nd.id, `<title>${esc(nd.name + ', ' + rk.ruOf[nd.id])}</title>` + sc.tile(x + k * cw + 0.2, F, z + 0.2, cw - 0.4, h - 0.4, 'm-slot' + (ctx.fail.nodes.has(nd.id) ? ' is-down' : '')) + nodeFace(nd, x + k * cw + 0.2, z + 0.2, cw - 0.4, h - 0.4))).join('');
+    } }));
+    const swU = { torA: 42, torB: 41, oob: 40 };
+    lab.switches.forEach((sw) => items.push({ u: swU[sw.id] || 39, draw: () => {
+      const z = zOf(swU[sw.id] || 39) + 0.12, h = U - 0.24, x = x0 + 0.8, w = EW - 0.8, down = ctx.fail.tors.has(sw.id), oob = sw.id === 'oob', cols = oob ? 12 : 16, pw = 25 / 16;
+      let g = sc.box(x, D, z, w, OUT, h, (oob ? 'm-oob' : 'm-switch') + (down ? ' is-down' : '')) + sc.label(x + 0.4, F, z, 15.5, h, sw.name, 'left', 't-face ' + (down ? 't-bad' : oob ? 't-on' : 't-inv'), { max: 12 });
+      for (let i = 0; i < cols * 2; i++) g += sc.tile(x + 16.6 + (i % cols) * pw + 0.15, F, z + 0.3 + (i < cols ? 0.95 : 0), pw - 0.3, 0.75, 'm-port' + (down ? ' is-down' : ''));
+      return obj('switch', sw.id, `<title>${esc(sw.name + ', ' + sw.role)}</title>` + g);
+    } }));
+    items.sort((a, b) => a.u - b.u).forEach((it) => { s += it.draw(); });
+    return `<div class="iso-wrap">${sc.wrap(s, 16, 'rk')}</div>`;
+  }
+
   /* ---------- VM scene ---------- */
   /* Hosts are platforms on the cluster slab. Every VM is a block standing on the host it runs on, the CVM at the back. */
   function vms(ctx) {
@@ -700,6 +755,7 @@
     storage,
     network: (ctx) => hostScene(ctx),
     failure: (ctx) => hostScene(ctx, true),
+    rack,
     vms,
     tour: tourView,
     setStep: (k) => { tour.step = Math.max(0, Math.min(TOURS[tour.id].steps.length - 1, k)); },

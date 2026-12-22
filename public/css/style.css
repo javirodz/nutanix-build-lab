@@ -136,12 +136,7 @@ svg .t-mono { font-family: var(--mono); font-size: 11px; }
 svg .t-title { font-weight: 600; font-size: 13px; }
 svg .t-white { fill: #fff; }
 svg .host { fill: var(--host); stroke: var(--line); }
-svg .rack { fill: var(--surface-2); stroke: var(--muted); stroke-width: 1.5; }
-svg .unit { fill: none; stroke: var(--line); stroke-dasharray: 2 3; }
 svg .sw { fill: var(--sw-soft); stroke: var(--sw); }
-svg .node-box { fill: var(--surface); stroke: var(--infra); stroke-width: 1.5; }
-svg .bay.hdd { fill: var(--ipmi-soft); stroke: var(--ipmi); }
-svg .bay { fill: var(--infra-soft); stroke: var(--infra); }
 svg .cvm { fill: var(--cvm-soft); stroke: var(--cvm); }
 svg .uvm { fill: var(--vm-soft); stroke: var(--vm); }
 svg .br { fill: var(--infra-soft); stroke: var(--infra); }
@@ -161,8 +156,6 @@ svg .down { fill: var(--bad-soft) !important; stroke: var(--bad) !important; }
 svg .obj { cursor: pointer; }
 svg .obj:hover > rect:first-child { stroke-width: 2.5; }
 svg .sel > rect:first-child { stroke: var(--sel) !important; stroke-width: 3 !important; }
-svg .led-ok { fill: var(--ok); }
-svg .led-bad { fill: var(--bad); }
 
 /* tables */
 table.grid { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 16px; }
@@ -480,3 +473,16 @@ svg.iso .iobj.sel polygon { stroke: var(--sel); stroke-width: 2.2; }
 .m-bvm.ib-t { fill: #7fa6e4; } .m-bvm.ib-l { fill: #3a6cba; } .m-bvm.ib-r { fill: #2f599b; }
 .m-bpc.ib-t { fill: #e0a073; } .m-bpc.ib-l { fill: #a95a25; } .m-bpc.ib-r { fill: #8e4a1d; }
 .lg-bad { background: var(--bad-soft); border: 1px solid var(--bad); }
+
+/* rack view */
+.rkgrid { grid-template-columns: minmax(380px, 500px) minmax(0, 1fr); }
+@media (max-width: 1200px) { .rkgrid { grid-template-columns: 1fr; } }
+svg.iso.rk { min-width: 400px; max-width: 560px; max-height: none; margin: 0 auto; }
+.rknote { margin: 0; text-align: center; }
+.m-rack.ib-t { fill: #c3cad2; } .m-rack.ib-l { fill: #dde2e7; } .m-rack.ib-r { fill: #b2bac4; }
+.m-rkn { fill: none; } .m-rkin { fill: #5b6570; } .m-rku { fill: none; } svg.iso polygon.m-rku { stroke: #7f8a96; stroke-width: .5; stroke-dasharray: 2 3; }
+.m-slot { fill: var(--node-t); } .m-bay { fill: var(--drv-l); } .m-hdd { fill: var(--op-l); } .m-port { fill: #aeb9c6; }
+.m-led { fill: var(--ok); } .m-ledbad { fill: var(--bad); }
+[data-theme="dark"] .m-rack.ib-t { fill: #3d4854; } [data-theme="dark"] .m-rack.ib-l { fill: #2b343e; } [data-theme="dark"] .m-rack.ib-r { fill: #222a33; }
+[data-theme="dark"] .m-rkin { fill: #0f1419; } [data-theme="dark"] svg.iso polygon.m-rku { stroke: #3a4450; }
+svg.iso .iobj.sel polygon.m-tile:not(.m-slot), svg.iso .iobj:hover polygon.m-tile:not(.m-slot) { stroke: var(--iso-edge); stroke-width: .8; }
