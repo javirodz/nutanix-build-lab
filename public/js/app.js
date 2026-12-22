@@ -317,14 +317,6 @@
   const isSel = (type, id) => sel && sel.type === type && sel.id === id;
   const G = (type, id, inner) => `<g class="obj${isSel(type, id) ? ' sel' : ''}" data-type="${type}" data-id="${esc(id)}">${inner}</g>`;
   const defs = `<defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor" style="fill:var(--vm)"/></marker></defs>`;
-  // lane order that keeps orthogonal cables from crossing: cables are {tx: x at top end, bx: x at bottom end}
-  const laneOrder = (cables) => {
-    const idx = cables.map((c, i) => i);
-    const left = idx.filter((i) => cables[i].bx < cables[i].tx).sort((a, b) => cables[a].tx - cables[b].tx);
-    const right = idx.filter((i) => cables[i].bx >= cables[i].tx).sort((a, b) => cables[b].tx - cables[a].tx);
-    const lanes = []; left.concat(right).forEach((i, k) => { lanes[i] = k; });
-    return lanes;
-  };
   const head = (title, text, actions = '') => `<div class="view-head"><div><h2>${esc(title)}</h2><p>${text}</p></div><div>${actions}</div></div>`;
 
   /* ---------- views ---------- */
@@ -451,15 +443,19 @@
       `<div class="two"><div>${s}</div><div><h3 style="margin:0">Cabling and addressing</h3><p class="muted" style="margin:2px 0 0">Click a row to edit the node, its ports and IP addresses.</p>${t}${cards}</div></div>` + rear;
   };
 
+  // host uplinks: the port name depends on the node type and its NIC cards
+  function uplinks() {
+    const two = lab.network.layout === '2x2';
+    const plan = portPlan(), swName = (id) => (lab.switches.find((x) => x.id === id) || {}).name || id;
+    return (two ? [['A1', 'torA', 'torAPort'], ['B1', 'torB', 'torBPort'], ['A2', 'torA', 'torAPort2'], ['B2', 'torB', 'torBPort2']] : [['25G-A', 'torA', 'torAPort'], ['25G-B', 'torB', 'torBPort']])
+      .map((p, i) => ({ name: plan && plan.ports[i] ? plan.ports[i].name : p[0], sw: p[1], field: p[2], swName: swName(p[1]) }));
+  }
+
   VIEWS.network = function () {
     const two = lab.network.layout === '2x2';
     const vs0 = String(lab.network.virtualSwitch).split(' ')[0];
     const vs1 = String(lab.network.vmSwitch || 'vs1').split(' ')[0];
-    // host uplinks: the port name depends on the node type and its NIC cards
-    const plan = portPlan(), swName = (id) => (lab.switches.find((x) => x.id === id) || {}).name || id;
-    const ports = (two ? [['A1', 'torA', 'torAPort'], ['B1', 'torB', 'torBPort'], ['A2', 'torA', 'torAPort2'], ['B2', 'torB', 'torBPort2']] : [['25G-A', 'torA', 'torAPort'], ['25G-B', 'torB', 'torBPort']])
-      .map((p, i) => ({ name: plan && plan.ports[i] ? plan.ports[i].name : p[0], sw: p[1], field: p[2], swName: swName(p[1]) }));
-    const s = window.NBL_ISO.network(Object.assign(isoCtx(), { sel, ports, vlanText }));
+    const s = window.NBL_ISO.network(Object.assign(isoCtx(), { sel, ports: uplinks(), vlanText }));
     const text = two
       ? `Each AHV host has four 25GbE ports in two bonds, with one port of each bond on each ToR. br0-up (${esc(lab.network.bondMode)}) backs ${esc(vs0)} and carries the AHV host, CVM and management VLAN. br1-up (${esc(lab.network.vmBondMode)}) backs ${esc(vs1)} and carries only user VM VLANs, which keeps storage replication traffic separate from VM traffic. Each CVM also has a private link to its own host through virbr0. MTU ${esc(lab.network.mtu)}.`
       : `Each AHV host connects both 25GbE ports to one bond (br0-up) on bridge br0, which backs virtual switch ${esc(vs0)}. The CVM and AHV host share the management VLAN. Each CVM also has a private link to its own host on 192.168.5.0/24 through virbr0, which never leaves the host. MTU ${esc(lab.network.mtu)}.`;
@@ -551,25 +547,16 @@
   };
 
   VIEWS.vms = function () {
-    let h = '<div class="hosts">';
-    lab.nodes.forEach((nd) => {
-      const down = fail.nodes.has(nd.id);
-      h += `<div class="hostcard${down ? ' down' : ''}"><h4 data-type="node" data-id="${esc(nd.id)}">${esc(nd.name)} <small>${esc(nd.hostIp)}</small></h4>`;
-      h += `<div class="vmchip cvm${isSel('cvm', nd.id) ? ' sel' : ''}" data-type="cvm" data-id="${esc(nd.id)}"><span>CVM</span><small>${lab.cvm.vcpu}v / ${lab.cvm.ramGB}G</small></div>`;
-      if (pcOn(nd.id)) h += `<div class="vmchip pc${isSel('pc', 'pc') ? ' sel' : ''}" data-type="pc" data-id="pc"><span>${esc(lab.pc.name)} (Prism Central)</span><small>${lab.pc.vcpu}v / ${lab.pc.ramGB}G</small></div>`;
-      vmsOn(nd.id).forEach((v) => {
-        const nw = net(v.network);
-        h += `<div class="vmchip${isSel('vm', v.id) ? ' sel' : ''}" data-type="vm" data-id="${esc(v.id)}"><span>${esc(v.name)} <small>${esc(nw ? nw.name : '')}</small></span><small>${v.vcpu}v / ${v.ramGB}G</small></div>`;
-      });
-      h += '</div>';
+    const h = window.NBL_ISO.vms(Object.assign(isoCtx(), { sel, net, pcVms }));
+    let t = '<div class="ntable"><table class="grid"><thead><tr><th>VM</th><th>OS</th><th>vCPU</th><th>Memory</th><th>Disk</th><th>Network</th><th>Host</th></tr></thead><tbody>';
+    pcHosts().slice(0, pcVms()).forEach((id, i) => {
+      t += `<tr class="click${isSel('pc', 'pc') ? ' sel' : ''}" data-type="pc" data-id="pc"><td><b>${esc(lab.pc.name)}${pcScale() ? ' (' + (i + 1) + ' of 3)' : ''}</b></td><td>Prism Central</td><td>${lab.pc.vcpu}</td><td>${lab.pc.ramGB} GB</td><td>${lab.pc.diskGB} GB</td><td>Management (VLAN ${esc(lab.network.mgmtVlan)})</td><td>${esc((node(id) || {}).name || 'unassigned')}</td></tr>`;
     });
-    h += '</div>';
-    let t = '<table class="grid"><thead><tr><th>VM</th><th>OS</th><th>vCPU</th><th>Memory</th><th>Disk</th><th>Network</th><th>Host</th></tr></thead><tbody>';
     lab.vms.forEach((v) => {
       const nd = node(v.host), nw = net(v.network);
       t += `<tr class="click${isSel('vm', v.id) ? ' sel' : ''}" data-type="vm" data-id="${esc(v.id)}"><td><b>${esc(v.name)}</b></td><td>${esc(v.os)}</td><td>${v.vcpu}</td><td>${v.ramGB} GB</td><td>${v.diskGB} GB</td><td>${esc(nw ? nw.name + ' (' + vlanText(nw) + ')' : 'none')}</td><td>${esc(nd ? nd.name : 'unassigned')}</td></tr>`;
     });
-    t += '</tbody></table>';
+    t += '</tbody></table></div>';
     return head('VM view', 'Where each workload runs. Every host has its own CVM; Prism Central runs as a regular VM on the cluster. Click a VM to resize it, change its network or move it to another host.', '<button class="btn primary" data-act="addVm">Add VM</button>') + h + t;
   };
 
@@ -652,6 +639,25 @@
     return h;
   };
 
+  // what the failure drawing says about the storage and about each host
+  function failureCtx() {
+    const e = lab.storage.ext, ext = isExt(), domains = new Set([...fail.nodes, ...fail.cvms]).size, cut = fail.tors.size === 2, up = lab.nodes.length - fail.nodes.size;
+    let level = 'ok', text = ext ? 'online, VM data on the array' : 'online, data protected at RF' + lab.cluster.rf;
+    if (cut) { level = 'bad'; text = 'offline, hosts have no data network'; }
+    else if (ext && domains) { level = extV().tolerance && up < 3 ? 'bad' : 'warn'; text = level === 'bad' ? 'cluster services stopped, too few nodes' : 'no data rebuild, VM data on the array'; }
+    else if (domains > ft()) { level = 'bad'; text = 'some data may be unavailable'; }
+    else if (domains || fail.disk) { level = 'warn'; text = 'online, re-protecting data'; }
+    const left = lab.switches.find((x) => x.id === (fail.tors.has('torA') ? 'torB' : 'torA')) || {};
+    const hostState = (nd) => {
+      if (fail.nodes.has(nd.id)) return ['Host down', ['VMs restart elsewhere', 'VMs restart']];
+      const net = cut ? 'No uplinks' : fail.tors.size ? ['Uplinks on ' + left.name + ' only', left.name + ' only'] : 'All uplinks up';
+      if (fail.cvms.has(nd.id)) return ['CVM down', ['I/O uses other CVMs', 'I/O redirected']];
+      if (fail.disk && fail.disk.split(':')[0] === nd.id) return ['Drive ' + (Number(fail.disk.split(':')[1]) + 1) + ' failed', net];
+      return ['Host up', net];
+    };
+    return Object.assign(isoCtx(), { sel, ports: uplinks(), hostState, state: { level, text, name: ext ? 'External storage ' + e.name : 'Storage pool ' + lab.storage.poolName, type: ext ? 'extstore' : 'pool', id: ext ? 'ext' : 'pool' } });
+  }
+
   VIEWS.failure = function () {
     const nodesBox = lab.nodes.map((n) => `<label><input type="checkbox" data-fail="node" value="${esc(n.id)}"${fail.nodes.has(n.id) ? ' checked' : ''}>${esc(n.name)}</label>`).join('');
     const cvmBox = lab.nodes.map((n) => `<label><input type="checkbox" data-fail="cvm" value="${esc(n.id)}"${fail.cvms.has(n.id) ? ' checked' : ''}>CVM ${esc(n.name.replace(/^.*-/, ''))}</label>`).join('');
@@ -667,22 +673,7 @@
       ${isExt() ? '' : `<div class="ctlbox"><h4>Drive failure</h4>${diskSel}</div>`}
     </div>`;
 
-    // mini diagram
-    const n = lab.nodes.length, cw = 130, gap = 12, W = Math.max(820, n * (cw + gap) + 40);
-    let s = `<svg class="diagram" viewBox="0 0 ${W} 200">`;
-    const sx = [W * 0.3 - 70, W * 0.62 - 70];
-    lab.switches.slice(0, 2).forEach((sw, i) => { s += G('switch', sw.id, R(sx[i], 10, 140, 40, 'sw' + (fail.tors.has(sw.id) ? ' down' : '')) + T(sx[i] + 70, 35, sw.name, 't-title', 'middle')); });
-    lab.nodes.forEach((nd, i) => {
-      const x = 20 + i * (cw + gap);
-      const dn = fail.nodes.has(nd.id);
-      const ca = { tx: sx[0] + 20 + i * (100 / Math.max(1, n)), bx: x + 40 }, cb = { tx: sx[1] + 20 + i * (100 / Math.max(1, n)), bx: x + cw - 40 };
-      const la = laneOrder(lab.nodes.map((q, j) => ({ tx: sx[0] + 20 + j * (100 / Math.max(1, n)), bx: 20 + j * (cw + gap) + 40 })))[i];
-      const lb = laneOrder(lab.nodes.map((q, j) => ({ tx: sx[1] + 20 + j * (100 / Math.max(1, n)), bx: 20 + j * (cw + gap) + cw - 40 })))[i];
-      s += `<path d="M${ca.tx} 50 V${60 + la * 4} H${ca.bx} V110" class="${fail.tors.has('torA') || dn ? 'wire-down' : 'wire-a'}"/>`;
-      s += `<path d="M${cb.tx} 50 V${60 + (n + lb) * 4} H${cb.bx} V110" class="${fail.tors.has('torB') || dn ? 'wire-down' : 'wire-b'}"/>`;
-      s += G('node', nd.id, R(x, 110, cw, 76, 'host' + (dn ? ' down' : '')) + T(x + cw / 2, 130, nd.name, 't-title', 'middle') + R(x + 10, 140, cw - 20, 22, 'cvm' + (dn || fail.cvms.has(nd.id) ? ' down' : ''), 4) + T(x + cw / 2, 155, 'CVM', 't-small', 'middle') + T(x + cw / 2, 180, dn ? 'DOWN' : plural(vmsOn(nd.id).length + (pcOn(nd.id) ? 1 : 0), 'VM'), dn ? 't-small' : 't-muted', 'middle'));
-    });
-    s += '</svg>';
+    const s = lab.nodes.length ? window.NBL_ISO.failure(failureCtx()) : '';
 
     return head('Failure scenarios', isExt() ? `Pick failures to see how a ${lab.nodes.length}-node compute cluster with ${esc(extV().label)} responds. VM data lives on the array, so drive failures are handled by the array. These outcomes are simplified for learning.` : `Pick failures to see how a ${lab.nodes.length}-node RF${lab.cluster.rf} cluster responds. The cluster tolerates ${ft()} simultaneous node or CVM failure${ft() > 1 ? 's' : ''} (fault tolerance ${ft()}). These outcomes are simplified for learning.`, '<button class="btn" data-act="clearFail">Clear failures</button>') + controls + s + '<ul class="results">' + failureResults() + '</ul>';
   };
@@ -1048,6 +1039,7 @@
   /* ---------- sidebar ---------- */
   let menuSel = 'rack';
   let lastList = null;
+  let clusterTab = 'management'; // which view the Cluster panel shows: 'management' or 'resources'
   let netTab = 'vswitches'; // which list the Networking panel shows: 'vswitches' or 'subnets'
   function menu() {
     const two = lab.network.layout === '2x2';
@@ -1059,18 +1051,15 @@
         { id: 'tour-write', icon: '▶', label: 'How a write is protected', view: 'tour', badge: 'new' },
         { id: 'concepts', icon: '?', label: 'Nutanix concepts', view: 'concepts' }] },
       { g: 'Physical', items: [
-        { id: 'nodetype', icon: '◧', label: 'Node type', view: 'physical', edit: ['hardware', 'hw'] },
-        { id: 'rack', icon: '▤', label: 'Rack and cabling', view: 'physical', list: 'rack', count: lab.nodes.length }] },
+        { id: 'rack', icon: '▤', label: 'Nodes, rack and cabling', view: 'physical', list: 'rack', count: lab.nodes.length }] },
       { g: 'Cluster', items: [
-        { id: 'cluster', icon: '◎', label: 'Cluster', view: 'management', edit: ['cluster', 'cluster'], count: lab.nodes.length >= 3 ? 1 : 0 },
-        { id: 'resources', icon: '▦', label: 'Compute and memory', view: 'resources' }] },
+        { id: 'cluster', icon: '◎', label: 'Cluster, compute and memory', view: clusterTab, list: 'cluster', count: lab.nodes.length >= 3 ? 1 : 0 }] },
       { g: 'Storage', items: [
         { id: 'storage', icon: '▭', label: isExt() ? 'Storage (external)' : 'Storage pool and containers', view: 'storage', list: 'storage', count: lab.storage.containers.length }] },
       { g: 'Networking', items: [
         { id: 'network', icon: '⌥', label: 'Virtual switches and subnets', view: 'network', list: 'network', count: (lab.nodes.length ? (two ? 2 : 1) : 0) + lab.network.vmNetworks.length }] },
       { g: 'Management', items: [
-        { id: 'pc', icon: '◈', label: 'Prism Central', view: 'management', edit: pcUp() ? ['pc', 'pc'] : null, act2: pcUp() ? null : 'deployPc', count: pcUp() ? 1 : 0 },
-        { id: 'services', icon: '⚙', label: 'Infrastructure services', view: 'management', list: 'services', count: 7 }] },
+        { id: 'mgmt', icon: '◈', label: 'Prism Central and services', view: 'management', list: 'mgmt', count: 7 + (pcUp() ? 1 : 0) }] },
       { g: 'Workloads', items: [{ id: 'vms', icon: '▢', label: 'Virtual machines', view: 'vms', list: 'vms', count: lab.vms.length + (pcUp() ? 1 : 0) }] },
       { g: 'Operations', items: [{ id: 'failure', icon: '⚠', label: 'Failure scenarios', view: 'failure' }] },
       { g: 'Add-ons', items: Object.keys(ADDONS).map((k) => ({ id: 'addon-' + k, icon: '+', label: ADDONS[k][0], addon: k, soon: ADDON_GUIDES[k] ? 0 : 1, guide: ADDON_GUIDES[k] ? 1 : 0, view: ADDON_GUIDES[k] ? ADDON_GUIDES[k][2] : undefined })) }
@@ -1090,9 +1079,7 @@
     if (it.view) view = it.view;
     sel = null;
     render(false);
-    if (it.edit) openEditor(it.edit[0], it.edit[1]);
-    else if (it.act2) { clearPanel(); $('#panel').innerHTML = '<div class="kind">Prism Central</div><h3>Not deployed</h3><p class="muted">Prism Central manages one or more clusters from one place. Deploy it once the cluster has at least 3 nodes.</p><div class="panel-actions"><button class="btn primary" data-act="deployPc">Deploy Prism Central</button></div>'; }
-    else if (it.list) openList(it.list);
+    if (it.list) openList(it.list);
     else if (it.addon && ADDON_GUIDES[it.addon]) { const a = ADDONS[it.addon], g = ADDON_GUIDES[it.addon]; $('#panel').innerHTML = `<div class="kind">Add-on: lab guide</div><h3>${esc(a[0])}</h3><p>${esc(a[1])}</p><p>${esc(g[1])}</p><div class="panel-actions"><a class="btn primary" style="text-decoration:none" href="${g[0]}">Open the lab guide</a></div><p class="muted">The middle view lists every phase. Pick one to jump straight to it in the guide.</p>`; }
     else if (it.addon) { const a = ADDONS[it.addon]; $('#panel').innerHTML = `<div class="kind">Add-on (coming soon)</div><h3>${esc(a[0])}</h3><p>${esc(a[1])}</p><p class="muted">This add-on will get its own view and objects in a future release of the lab.</p>`; }
     else clearPanel();
@@ -1133,13 +1120,29 @@
     if (kind === 'rack') {
       // One panel for the physical layer: nodes (with Add node) and the three switches.
       const rk = rackLayout(), rows = (type, items) => '<div class="olist">' + items.map((x) => `<button class="orow" data-type="${type}" data-id="${esc(x[0])}"><span>${esc(x[1])}</span><small>${esc(x[2] || '')}</small></button>`).join('') + '</div>';
-      let h = '<div class="kind">List</div><h3>Rack and cabling</h3>';
+      let h = '<div class="kind">List</div><h3>Nodes, rack and cabling</h3>';
       h += `<p class="small muted" style="margin:4px 0 0">Select a node or switch to edit its name, ports and addresses.</p>`;
+      h += '<div class="kind" style="margin-top:14px">Node type (all nodes)</div>' + rows('hardware', [['hw', lab.hardware.model, 'change']]);
       h += `<div class="kind" style="margin-top:14px">Nodes (${lab.nodes.length})</div>`;
       h += lab.nodes.length ? rows('node', lab.nodes.map((n) => [n.id, n.name, (rk.ruOf[n.id] || 'not racked').split(',')[0] + '  ' + n.hostIp])) : '<p class="muted">No nodes yet. A standard cluster needs at least 3 nodes.</p>';
       h += '<div class="panel-actions"><button class="btn primary" data-act="addNode">Add node</button></div>';
       h += `<div class="kind" style="margin-top:16px">Switches (${lab.switches.length})</div>`;
       h += rows('switch', lab.switches.map((x) => [x.id, x.name, x.role]));
+      $('#panel').innerHTML = h;
+      return;
+    }
+    if (kind === 'cluster' || kind === 'mgmt') {
+      const rows = (items) => '<div class="olist">' + items.map((x) => `<button class="orow" data-type="${x[0]}" data-id="${esc(x[1])}"><span>${esc(x[2])}</span><small>${esc(x[3] || '')}</small></button>`).join('') + '</div>';
+      const sv = lab.services, sub = (t) => `<div class="kind" style="margin-top:14px">${esc(t)}</div>`;
+      let h = '<div class="kind">List</div>';
+      if (kind === 'cluster') {
+        h += '<h3>Cluster</h3>' + `<div class="seg" role="group" aria-label="Cluster view"><button class="btn${clusterTab === 'management' ? ' primary' : ''}" data-act="clMgmt">Cluster</button><button class="btn${clusterTab === 'resources' ? ' primary' : ''}" data-act="clRes">Compute and memory</button></div>`;
+        h += sub('Settings') + rows([['cluster', 'cluster', lab.cluster.name, 'RF' + lab.cluster.rf + ', ' + lab.cluster.vip], ['cvmcfg', 'cvm', 'CVM size', lab.cvm.vcpu + ' vCPU / ' + lab.cvm.ramGB + ' GB'], ['hardware', 'hw', 'Node type', lab.hardware.model]]);
+      } else {
+        h += '<h3>Prism Central and services</h3>' + sub('Prism Central');
+        h += pcUp() ? rows([['pc', 'pc', lab.pc.name, pcScale() ? 'Scale-out, ' + lab.pc.vip : lab.pc.ip]]) : '<p class="muted">Not deployed. Prism Central manages one or more clusters from one place. Deploy it once the cluster has at least 3 nodes.</p><div class="panel-actions"><button class="btn primary" data-act="deployPc">Deploy Prism Central</button></div>';
+        h += sub('Infrastructure services (7)') + rows([['dns', 'DNS', sv.dns.join(', ')], ['ntp', 'NTP', sv.ntp.join(', ')], ['directory', 'Directory', sv.directoryTarget], ['smtp', 'SMTP', sv.smtp], ['syslog', 'Syslog', sv.syslog], ['lcmSource', 'LCM source', sv.lcmSource], ['proxy', 'HTTP proxy', sv.proxy]].map((x) => ['service'].concat(x)));
+      }
       $('#panel').innerHTML = h;
       return;
     }
@@ -1149,7 +1152,6 @@
       vswitches: { t: 'Virtual switches', type: 'netcfg', items: lab.nodes.length ? [['vs', String(lab.network.virtualSwitch), 'host and CVM traffic'], ['bond', 'br0-up bond', lab.network.bondMode]].concat(lab.network.layout === '2x2' ? [['vs1', String(lab.network.vmSwitch), 'VM traffic'], ['bond1', 'br1-up bond', lab.network.vmBondMode]] : []) : [], empty: 'Virtual switches are created with the cluster. Add nodes first.' },
       subnets: { t: 'Subnets', type: 'vmnet', items: lab.network.vmNetworks.map((v) => [v.id, v.name, vlanText(v)]), add: 'addNet', addL: 'Add subnet', add2: lab.network.vmNetworks.some((v) => v.mgmt) ? null : 'addMgmtSubnet', add2L: 'Add management VLAN subnet', empty: 'No subnets yet.' },
       containers: { t: 'Storage containers', type: 'container', items: lab.storage.containers.map((c) => [c.id, c.name, 'RF' + c.rf]), add: 'addCtr', addL: 'Add container' },
-      services: { t: 'Infrastructure services', type: 'service', items: [['dns', 'DNS', lab.services.dns.join(', ')], ['ntp', 'NTP', lab.services.ntp.join(', ')], ['directory', 'Directory', lab.services.directoryTarget], ['smtp', 'SMTP', lab.services.smtp], ['syslog', 'Syslog', lab.services.syslog], ['lcmSource', 'LCM source', lab.services.lcmSource], ['proxy', 'HTTP proxy', lab.services.proxy]] },
       vms: { t: 'Virtual machines', type: 'vm', items: lab.vms.map((v) => [v.id, v.name, v.vcpu + ' vCPU / ' + v.ramGB + ' GB']), add: 'addVm', addL: 'Add VM', empty: 'No VMs yet.' }
     };
     const lists = L0, L = kind === 'network' ? L0[netTab] : L0[kind];
@@ -1330,7 +1332,7 @@
   function onPick(e) {
     const act = e.target.closest('[data-act]');
     if (act) {
-      ({ addNode, addVm, addNet, addCtr, showWrite: () => pickMenu('tour-write'), deployPc, addMgmtSubnet, cutOpen, cutJson, cutFix: () => { if (act.dataset.type === 'list') openList(act.dataset.id); else { sel = null; openEditor(act.dataset.type, act.dataset.id); lastList = 'cut'; } }, stHci: () => setStorageMode('hci'), netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
+      ({ addNode, addVm, addNet, addCtr, showWrite: () => pickMenu('tour-write'), deployPc, addMgmtSubnet, cutOpen, cutJson, cutFix: () => { if (act.dataset.type === 'list') openList(act.dataset.id); else { sel = null; openEditor(act.dataset.type, act.dataset.id); lastList = 'cut'; } }, stHci: () => setStorageMode('hci'), clMgmt: () => { clusterTab = view = 'management'; render(false); openList('cluster'); }, clRes: () => { clusterTab = view = 'resources'; render(false); openList('cluster'); }, netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
       return;
     }
     const tb = e.target.closest('[data-tour]');
