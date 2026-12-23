@@ -549,23 +549,25 @@
     return head('VM view', 'Where each workload runs. Every host has its own CVM; Prism Central runs as a regular VM on the cluster. Click a VM to resize it, change its network or move it to another host.', '<button class="btn primary" data-act="addVm">Add VM</button>') + h + t;
   };
 
-  const CONCEPTS = [
-    ['Hyperconverged infrastructure (HCI)', 'Every node contributes compute, memory and storage. Capacity and performance grow by adding nodes, with no separate SAN or storage array.'],
-    ['Compute cluster with external storage', 'An NCI compute cluster runs AOS and AHV on nodes with no data drives and keeps VM data on an external array (Pure Storage FlashArray, Dell PowerStore or NetApp ONTAP). Compute and storage grow separately. The CVM still runs on every node.'],
-    ['AHV', 'The Nutanix hypervisor, based on KVM and included with AOS. Each node runs AHV with one Controller VM.'],
-    ['Controller VM (CVM)', 'Runs the AOS storage and cluster services on every node. It owns the local data drives and serves storage I/O for the VMs on its host. If a CVM is down, I/O is redirected to CVMs on other hosts.'],
-    ['Distributed Storage Fabric', 'Pools the drives of all nodes into one storage pool. Storage containers are carved from the pool, and new writes stay on the local node when possible (data locality).'],
-    ['Replication factor (RF)', 'RF2 keeps two copies of data and tolerates one node failure. RF3 keeps three copies, tolerates two failures and needs at least five nodes.'],
-    ['Stargate and Curator', 'Stargate is the CVM service that handles data I/O. Curator runs background work such as re-protecting data after a failure and cleaning up space.'],
-    ['Prism Element', 'The management interface of one cluster. It runs on the CVMs and is reached through the cluster virtual IP.'],
-    ['Prism Central', 'A separate VM (or three for scale-out) that manages many clusters from one place and runs add-on services.'],
-    ['Foundation', 'The imaging tool that installs AHV and AOS on new nodes and creates the cluster. It uses the IPMI network to reach the nodes.'],
-    ['Life Cycle Manager (LCM)', 'Inventories and updates software and firmware across the cluster, one node at a time, from the Internet or a local dark site.']
-  ];
-  VIEWS.concepts = function () {
-    return head('Nutanix concepts', 'The building ideas behind the lab. Each concept maps to something you can click in the other views.') +
-      '<div class="cards">' + CONCEPTS.map((c) => `<div class="card"><div><b>${esc(c[0])}</b></div><div class="lbl" style="margin-top:4px;font-size:13px">${esc(c[1])}</div></div>`).join('') + '</div>';
+  // interactive demos in concepts.js; sizes come from the lab's node type, or an example when the lab has no data drives
+  VIEWS.concepts = () => {
+    const tb = nodeRawTB(), ok = !isExt() && tb > 0;
+    return window.NBL_CONCEPTS.page({ fmt, names: lab.nodes.map((n) => n.name), vip: lab.cluster.vip || '10.10.10.50',
+      per: { cores: cores(), ram: Number(lab.hardware.ramGB), tb: ok ? tb : 23.04, drives: ok ? nodeDrives() : 6, example: !ok } });
   };
+  function conceptClick(el) {
+    const id = el.dataset.cx, r = window.NBL_CONCEPTS.act(id);
+    if (r.menu) { pickMenu(r.menu); window.scrollTo(0, 0); return; }
+    const wrap = document.querySelector('#canvas .iso-wrap'), left = wrap ? wrap.scrollLeft : 0;
+    render(false);
+    if (r.page) {
+      // on a phone the menu sits above the page, so go straight to the concept
+      const bar = document.querySelector('.topbar').getBoundingClientRect().height;
+      window.scrollTo(0, window.innerWidth > 900 ? 0 : $('#canvas').getBoundingClientRect().top + window.scrollY - bar - 16);
+    } else if (left) document.querySelector('#canvas .iso-wrap').scrollLeft = left; // keep the place in a drawing wider than the screen
+    const b = [...document.querySelectorAll('#canvas button[data-cx]')].find((x) => x.dataset.cx === id && !x.disabled); // keep the keyboard position
+    if (b) b.focus({ preventScroll: true });
+  }
   const ADDONS = {
     fvn: ['Flow Virtual Networking', 'Network virtualization for AHV: VPCs, overlay subnets and external networks managed from Prism Central.'],
     fns: ['Flow Network Security', 'Microsegmentation for AHV VMs, with security policies built from Prism Central categories.'],
@@ -1038,7 +1040,7 @@
       { g: 'Learn', items: [
         { id: 'iso', icon: '◇', label: 'Cluster at a glance', view: 'iso', badge: 'new' },
         { id: 'tour-write', icon: '▶', label: 'How a write is protected', view: 'tour', badge: 'new' },
-        { id: 'concepts', icon: '?', label: 'Nutanix concepts', view: 'concepts' }] },
+        { id: 'concepts', icon: '?', label: 'Nutanix concepts', view: 'concepts', badge: 'new' }] },
       { g: 'Physical', items: [
         { id: 'rack', icon: '▤', label: 'Nodes, rack and cabling', view: 'physical', list: 'rack', count: lab.nodes.length }] },
       { g: 'Cluster', items: [
@@ -1064,6 +1066,7 @@
     if (!it) return;
     if (it.act) { runStart(it.act); return; }
     if (id === 'tour-write' && menuSel !== id) window.NBL_ISO.setStep(0);
+    if (id === 'concepts') window.NBL_CONCEPTS.reset();
     menuSel = id; lastList = null;
     if (it.view) view = it.view;
     sel = null;
@@ -1324,6 +1327,8 @@
       ({ addNode, addVm, addNet, addCtr, showWrite: () => pickMenu('tour-write'), deployPc, addMgmtSubnet, cutOpen, cutJson, cutFix: () => { if (act.dataset.type === 'list') openList(act.dataset.id); else { sel = null; openEditor(act.dataset.type, act.dataset.id); lastList = 'cut'; } }, stHci: () => setStorageMode('hci'), clMgmt: () => { clusterTab = view = 'management'; render(false); openList('cluster'); }, clRes: () => { clusterTab = view = 'resources'; render(false); openList('cluster'); }, netVs: () => { netTab = 'vswitches'; openList('network'); }, netSub: () => { netTab = 'subnets'; openList('network'); }, stExt: () => setStorageMode('external'), clearFail: () => { fail.nodes.clear(); fail.cvms.clear(); fail.tors.clear(); fail.disk = ''; render(false); } })[act.dataset.act]();
       return;
     }
+    const cx = e.target.closest('[data-cx]');
+    if (cx) { if (!cx.disabled) conceptClick(cx); return; }
     const tb = e.target.closest('[data-tour]');
     if (tb) { if (!tb.disabled) { window.NBL_ISO.setStep(Number(tb.dataset.tour)); render(false); } return; }
     if (e.target.closest('[data-fail]')) return;

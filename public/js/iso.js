@@ -750,6 +750,7 @@
   function head(ctx, title, text) { return `<div class="view-head"><div><h2>${esc(title)}</h2><p>${text}</p></div><div></div></div>`; }
 
   window.NBL_ISO = {
+    engine: { Scene, nodeBlock, esc }, // for concepts.js
     overview,
     management,
     storage,

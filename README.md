@@ -19,6 +19,7 @@ Inspired by the NSX Build Lab at vconfig.pl.
 ## Using it
 
 - **Node type** (first row of the Nodes, rack and cabling panel) picks the NX platform for the whole cluster. The CPU, memory, storage, NIC and GPU options follow that model's Nutanix specification sheet, and the rack view draws the real form factor (1U1N, 2U1N, 2U2N, 2U4N, 4U1N) with rack space and power per block. A model number decoder explains each digit of the name.
+- **Nutanix concepts** has 11 interactive demos (HCI, external storage, AHV, CVM, storage fabric, RF, Stargate and Curator, Prism Element, Prism Central, Foundation and LCM). They keep their own state and never change the lab. The code is in `public/js/concepts.js`.
 - The Physical view shows the **rear panel** of the selected block (click a node in the rack to switch blocks), drawn from the back panel figures in the Nutanix system specifications. Installed NIC cards, cabled ports and the switch port each one lands on are highlighted, and the Network view labels each host uplink with its real port (for example NIC1-1 or AIOM-2). Drawings are approximate, not to scale.
 
 - The left menu works like the NSX Build Lab: start from an **Empty lab** or a **Completed example**, then pick a section (nodes and rack, cluster, storage, networking, management, VMs, failure scenarios) to open its view and list its objects in the side panel. The counts show how many of each exist.
