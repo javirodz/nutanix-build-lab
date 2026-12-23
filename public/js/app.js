@@ -188,7 +188,9 @@
       cards = nicSlots;
     }
     if (!cards.length) return null;
-    const used = cards.slice(0, Math.min(cards.length, Math.ceil(need / per)));
+    // One bond on PCIe cards uses one port on each of two cards, so a failed card does not take the node offline.
+    const want = Math.max(Math.ceil(need / per), !two && kind === 'pcie' ? 2 : 1);
+    const used = cards.slice(0, Math.min(cards.length, want));
     const name = (c, i) => (c.k === 'slot' ? 'NIC' + c.nic : c.id) + '-' + i;
     const order = [];
     for (let i = 1; i <= per; i++) used.forEach((c) => order.push({ item: c, i, name: name(c, i) }));
@@ -401,12 +403,13 @@
     t = '<div style="overflow-x:auto">' + t + '</div>';
 
     const hw = lab.hardware, pl = platform(), blocks = Math.ceil(lab.nodes.length / blockInfo().n);
+    const np = portPlan(), nicCards = np && np.kind === 'pcie' && np.used.length > 1 ? np.used.length : 0;
     const cards = `<div class="cards">
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Node type</div><div><b>${esc(hw.model)}</b></div><div class="lbl">${pl ? esc(pl.formFactor + ', ' + (pl.nodesPerBlock > 1 ? pl.nodesPerBlock + ' nodes per block' : '1 node per block')) : 'generic values'}</div></div>
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">CPU per node</div><div class="big">${hw.sockets} x ${hw.coresPerSocket}c</div><div class="lbl">${esc(hw.cpuName || '')} ${cores()} physical cores</div></div>
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Memory per node</div><div class="big">${fmt(hw.ramGB, 0)} GB</div></div>
       ${isExt() ? `<div class="card obj" data-type="extstore" data-id="ext"><div class="lbl">Data drives per node</div><div class="big">None</div><div class="lbl">Boot device only. VM data on ${esc(extV().short)} over ${esc(extV().protocol)}</div></div>` : `<div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Data drives per node</div><div class="big">${hw.diskCount} x ${hw.diskSizeTB} TB</div>${Number(hw.hddCount) ? `<div class="lbl">+ ${hw.hddCount} x ${hw.hddSizeTB} TB ${esc(hw.hddMedia || 'HDD')}</div>` : ''}<div class="lbl">${esc(hw.diskType)}, boot on ${esc(hw.bootDevice)}</div></div>`}
-      <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">NICs per node</div><div><b>${esc(hw.dataNics)}</b></div><div class="lbl">${esc(hw.bmc)}</div></div>
+      <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">NICs per node</div><div><b>${esc(hw.dataNics)}</b></div><div class="lbl">${nicCards ? nicCards + ' cards installed. ' : ''}${esc(hw.bmc)}</div></div>
       ${pl && pl.powerTypicalVA ? `<div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Rack space and power (${blocks} block${blocks === 1 ? '' : 's'})</div><div class="big">${blocks * pl.rackU}U</div><div class="lbl">${fmt(blocks * pl.powerTypicalVA, 0)} VA typical, ${fmt(blocks * pl.powerMaxVA, 0)} VA max${pl.sys && pl.sys.powerSupply && pl.sys.powerSupply.length ? '<br>' + esc(pl.sys.powerSupply.join('; ')) + ' per block' + (pl.sys.psu ? (pl.sys.psu.redundant110V === 'Yes' ? ', redundant at 110 V and 208-240 V' : (pl.sys.psu.redundant208to240V === 'Yes' ? ', redundant only at 208-240 V' : ', not redundant')) : '') : ''}</div></div>` : ''}
       ${hw.gpu && hw.gpu !== 'None' ? `<div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">GPU per node</div><div><b>${esc(hw.gpu)}</b></div></div>` : ''}
     </div>`;
@@ -423,7 +426,7 @@
         `<p class="muted" style="margin:0 0 6px">Drawn from the back panel figure in the Nutanix system specifications; approximate, not to scale. Hover a component for its name. ${npb > 1 || lab.nodes.length > 1 ? 'Click a node in the rack to show its block. ' : ''}${rl.frontIO ? 'This model has its I/O ports on the front. ' : ''}</p>` +
         rearSVG(pl, rl, bn) +
         `<div class="legend"><span><i style="background:var(--link-a)"></i>Cabled to TOR-A</span><span><i style="background:var(--link-b)"></i>Cabled to TOR-B</span><span><i style="background:var(--ipmi)"></i>Cabled to OOB (IPMI)</span><span><i style="background:var(--infra-soft);border:1px solid var(--infra)"></i>Card installed</span><span><i style="${rl.art ? 'background:#48484a;border:1px solid #0f0f10' : 'border:1px dashed var(--muted)'}"></i>Empty slot</span></div>` +
-        (plan ? `<p class="muted" style="font-size:12.5px;margin:0">Data uplinks: ${esc(plan.ports.map((q) => q.name).join(', '))}. ${plan.kind === 'aiom' ? 'AIOM ports are used for data; AIOM port 1 is shared with IPMI.' : (plan.used.length > 1 ? 'Each bond spans two NIC cards, so a card failure does not take down a bond.' : 'Both uplinks are on NIC 1; pick four uplinks or a second card for card-level redundancy.')}${plan.ports.some((q) => q.extra) ? ' The AIOM has only two ports, so NIC 1 carries the second bond.' : ''} ${rl.notes ? esc(rl.notes) : ''}</p>` : '') + '</div>';
+        (plan ? `<p class="muted" style="font-size:12.5px;margin:0">Data uplinks: ${esc(plan.ports.map((q) => q.name).join(', '))}. ${plan.kind === 'aiom' ? 'AIOM ports are used for data; AIOM port 1 is shared with IPMI.' : (plan.used.length > 1 ? (lab.network.layout === '2x2' ? 'Each bond spans two NIC cards, so a card failure does not take down a bond.' : 'The bond uses one port on each of two NIC cards, so a card failure does not take the node off the network.') : 'All uplinks are on NIC 1, so that card is a single point of failure; use a second card for card-level redundancy.')}${plan.ports.some((q) => q.extra) ? ' The AIOM has only two ports, so NIC 1 carries the second bond.' : ''} ${rl.notes ? esc(rl.notes) : ''}</p>` : '') + '</div>';
     }
     return head('Physical view', `${lab.nodes.length} ${esc(hw.model)} node${lab.nodes.length === 1 ? '' : 's'}${pl ? ' (' + esc(pl.formFactor) + ')' : ''}, two data top-of-rack switches and one out-of-band switch for IPMI. ${lab.network.layout === '2x2' ? 'Each node has two data uplinks to each ToR (one per bond)' : 'Each node has one data uplink to each ToR'} and one BMC link to the OOB switch.`, '<button class="btn" data-act="addNode">Add node</button>') +
       `<div class="two rkgrid"><div>${s}</div><div><h3 style="margin:0">Cabling and addressing</h3><p class="muted" style="margin:2px 0 0">Click a row to edit the node, its ports and IP addresses.</p>${t}${cards}</div></div>` + rear;
@@ -444,7 +447,7 @@
     const s = window.NBL_ISO.network(Object.assign(isoCtx(), { sel, ports: uplinks(), vlanText }));
     const text = two
       ? `Each AHV host has four 25GbE ports in two bonds, with one port of each bond on each ToR. br0-up (${esc(lab.network.bondMode)}) backs ${esc(vs0)} and carries the AHV host, CVM and management VLAN. br1-up (${esc(lab.network.vmBondMode)}) backs ${esc(vs1)} and carries only user VM VLANs, which keeps storage replication traffic separate from VM traffic. Each CVM also has a private link to its own host through virbr0. MTU ${esc(lab.network.mtu)}.`
-      : `Each AHV host connects both 25GbE ports to one bond (br0-up) on bridge br0, which backs virtual switch ${esc(vs0)}. The CVM and AHV host share the management VLAN. Each CVM also has a private link to its own host on 192.168.5.0/24 through virbr0, which never leaves the host. MTU ${esc(lab.network.mtu)}.`;
+      : `Each AHV host connects two 25GbE ports to one bond (br0-up) on bridge br0, which backs virtual switch ${esc(vs0)}. The CVM and AHV host share the management VLAN. Each CVM also has a private link to its own host on 192.168.5.0/24 through virbr0, which never leaves the host. MTU ${esc(lab.network.mtu)}.`;
     return head('Network view', text, '<button class="btn" data-act="addNet">Add VM network</button>') + s;
   };
 
