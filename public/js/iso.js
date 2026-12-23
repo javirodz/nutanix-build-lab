@@ -637,6 +637,71 @@
   }
 
 
+  /* ---------- compute and memory scene ---------- */
+  /* Every host carries two bars: vCPU at the back, memory in front. Bar length is what the host has, or what is assigned when that is more.
+     Memory past the physical amount is a red block. vCPU can go past the cores, so its scale just grows. */
+  function resources(ctx) {
+    const lab = ctx.lab, nodes = lab.nodes, n = nodes.length, fmt = ctx.fmt;
+    const sc = Scene(9), obj = objOf(ctx), ram = lab.hardware.ramGB, cores = ctx.cores;
+    const W = 34, D = 19.4, H = 3, G = 4, GR = 6.5, SLAB = 2.4, MAX = 6, BX = 1.2, BW = W - 2.4, BD = 3.4, BH = 3, FREE = 0.6, MIN = 1.3;
+    const shown = n > MAX ? MAX - 1 : n, blocks = shown + (n > shown ? 1 : 0); // past the limit the last block counts the rest
+    const cols = blocks <= 3 ? Math.max(blocks, 1) : 2, rows = Math.max(Math.ceil(blocks / cols), 1);
+    const pw = cols * (W + G) - G + 5, pd = rows * (D + GR) - GR + 5;
+    const at = (i) => [2.5 + (i % cols) * (W + G), 2.5 + Math.floor(i / cols) * (D + GR)];
+    // a label only where one of the texts fits whole, so narrow blocks stay clean (their title has the text)
+    const fits = (x, y, z, w, h, texts, face, cls) => (/\u2026$/.test(fitText(texts, w * sc.k - 12, h * sc.k - 4, 12, 9).str) ? '' : sc.label(x, y, z, w, h, texts, face, cls, { align: 'middle', max: 12, min: 9 }));
+
+    const bar = (x, y, parts, cap, unit, down, over) => {
+      const total = parts.reduce((a, q) => a + q.v, 0), scale = BW / Math.max(total, cap, 1), extra = over ? Math.max(0, total - cap) : 0;
+      let left = total - extra, X = x, g = '';
+      // VMs too small to draw become one block
+      const big = parts.filter((q) => q.type !== 'vm' || q.v * scale >= MIN), small = parts.filter((q) => !big.includes(q));
+      if (small.length === 1) big.push(small[0]);
+      else if (small.length) big.push({ v: small.reduce((a, q) => a + q.v, 0), names: small.map((q) => q.name), name: small.length + (big.some((q) => q.type === 'vm') ? ' more VMs' : ' VMs'), short: small.length + ' VMs', mat: 'm-bvm' });
+      big.forEach((q) => {
+        const v = Math.min(q.v, left), w = v * scale;
+        left -= v;
+        if (w <= 0) return;
+        const val = fmt(q.v, 0) + ' ' + unit, title = `<title>${esc((q.names || [q.name]).join(', ') + ': ' + val)}</title>`;
+        const body = title + sc.box(X, y, 0, w, BD, BH, q.mat + (down ? ' is-down' : '')) + fits(X, y + BD, 0, w, BH, [q.name + ', ' + val, q.name].concat(q.short || []), 'left', 't-face ' + (down ? 't-bad' : 't-inv'));
+        g += q.type ? obj(q.type, q.id, body) : `<g>${body}</g>`;
+        X += w;
+      });
+      if (extra) g += `<g><title>${esc('Over physical memory by ' + fmt(extra, 0) + ' ' + unit)}</title>` + sc.box(X, y, 0, extra * scale, BD, BH, 'is-down') + fits(X, y + BD, 0, extra * scale, BH, ['Over by ' + fmt(extra, 0) + ' ' + unit, 'Over'], 'left', 't-face t-bad') + '</g>';
+      else if (total < cap) {
+        const w = (cap - total) * scale, t = fmt(cap - total, 0) + (over ? ' GB' : '');
+        g += `<g><title>${esc(over ? t + ' free' : t + ' cores with no vCPU assigned')}</title>` + sc.box(X, y, 0, w, BD, FREE, 'm-base' + (down ? ' is-down' : '')) + fits(X, y + BD, FREE, w, BD, over ? [t + ' free', 'Free'] : [t + ' cores not assigned', t + ' free', 'Free'], 'top', 't-face t-dim') + '</g>';
+      }
+      return g;
+    };
+
+    const c = lab.cluster;
+    let s = obj('cluster', 'cluster', sc.box(0, 0, 0, pw, pd, SLAB, 'm-pool') +
+      sc.label(0, pd, 0, pw, SLAB, [`Cluster ${c.name}: ${n * cores} cores and ${fmt(n * ram / 1024, 2)} TB memory in ${n} host${n === 1 ? '' : 's'}`, 'Cluster ' + c.name, c.name], 'left', 't-face t-inv', { max: 13 }));
+    if (!n) { sc.lift = SLAB; s += sc.label(0, pd / 2 + 2, 0, pw, 4, 'No nodes yet', 'top', 't-face t-inv', { max: 14, align: 'middle' }); }
+    Array.from({ length: blocks }, (_, i) => i).sort((a, b) => { const p = at(a), q = at(b); return (p[0] + p[1]) - (q[0] + q[1]); }).forEach((i) => {
+      const [x, y] = at(i), nd = nodes[i], rest = i >= shown ? nodes.slice(shown) : null;
+      const down = rest ? rest.some((r) => ctx.fail.nodes.has(r.id)) : ctx.fail.nodes.has(nd.id);
+      const base = (texts, sub) => sc.box(x, y, 0, W, D, H, 'm-node' + (down ? ' is-down' : '')) + sc.label(x, y + D, 0.7, W, H - 0.7, texts, 'left', 't-face' + (down ? ' t-bad' : ''), { max: 13 }) +
+        (sub ? sc.label(x + W, y + D, 0.7, D, H - 0.7, sub, 'right', 't-face ' + (down ? 't-bad' : 't-dim')) : '');
+      sc.lift = SLAB;
+      if (rest) { s += `<g><title>${esc(rest.map((r) => r.name).join(', '))}</title>` + base(['+' + rest.length + ' hosts, listed below', '+' + rest.length + ' hosts']) + '</g>'; return; }
+      const u = ctx.hostUse(nd.id), vT = u.vcpuCvm + u.vcpuPc + u.vcpuVm, rT = u.ramCvm + u.ramPc + u.ramVm, vmsHere = ctx.vmsOn(nd.id), count = vmsHere.length + (u.ramPc ? 1 : 0);
+      s += obj('node', nd.id, base(down ? [nd.name + ', down'] : [nd.name + ', ' + nd.hostIp, nd.name], count + ' VM' + (count === 1 ? '' : 's') + ' and the CVM'));
+      const parts = (key, cv, pv) => [{ type: 'cvm', id: nd.id, name: 'CVM', v: cv, mat: 'm-bcvm' }].concat(pv ? { type: 'pc', id: 'pc', name: 'Prism Central', short: 'PC', v: pv, mat: 'm-bpc' } : [])
+        .concat(vmsHere.map((v) => ({ type: 'vm', id: v.id, name: v.name, v: Number(v[key]) || 0, mat: 'm-bvm' })));
+      sc.lift = SLAB + H;
+      const cap = (by, t, bad) => sc.label(x + BX - 0.6, by + BD + 3, 0, BW, 2.7, t, 'top', 't-face' + (bad || down ? ' t-bad' : ''), { max: 13 });
+      s += bar(x + BX, y + 1, parts('vcpu', u.vcpuCvm, u.vcpuPc), cores, 'vCPU', down, false) + cap(y + 1, [`vCPU: ${fmt(vT, 0)} assigned on ${cores} cores (${fmt(vT / cores, 2)}:1)`, `vCPU: ${fmt(vT, 0)} on ${cores} cores`]);
+      s += bar(x + BX, y + 11.6, parts('ramGB', u.ramCvm, u.ramPc), ram, 'GB', down, true) + cap(y + 11.6, [`Memory: ${fmt(rT, 0)} of ${fmt(ram, 0)} GB assigned`, `Memory: ${fmt(rT, 0)} of ${fmt(ram, 0)} GB`], rT > ram);
+    });
+    sc.lift = 0;
+    const cards = '<div class="mcards">' + card('vCPU per host', nodes.map((nd) => { const u = ctx.hostUse(nd.id), v = u.vcpuCvm + u.vcpuPc + u.vcpuVm; return row(nd.name, `${fmt(v, 0)} on ${cores} cores (${fmt(v / cores, 2)}:1)`, ['node', nd.id]); }).join('') || row('None', 'Add nodes')) +
+      card('Memory per host', nodes.map((nd) => { const u = ctx.hostUse(nd.id), v = u.ramCvm + u.ramPc + u.ramVm; return row(nd.name, `${fmt(v, 0)} of ${fmt(ram, 0)} GB, ` + (v > ram ? `over by ${fmt(v - ram, 0)} GB` : `${fmt(ram - v, 0)} GB free`), ['node', nd.id]); }).join('') || row('None', 'Add nodes')) + '</div>';
+    return `<div class="iso-wrap">${sc.wrap(s, 26)}</div><div class="ilegend"><span><i class="lg-cvm"></i>CVM</span>` + (ctx.pcUp() ? '<span><i class="lg-pc"></i>Prism Central</span>' : '') +
+      '<span><i class="lg-vm"></i>User VMs</span><span><i class="lg-free"></i>Free</span><span><i class="lg-bad"></i>Over physical memory</span></div>' + (ctx.stats || '') + cards;
+  }
+
   /* ---------- tutorial: RF2 write path ---------- */
   const TOURS = {
     write: {
@@ -758,6 +823,7 @@
     failure: (ctx) => hostScene(ctx, true),
     rack,
     vms,
+    resources,
     tour: tourView,
     setStep: (k) => { tour.step = Math.max(0, Math.min(TOURS[tour.id].steps.length - 1, k)); },
     step: () => tour.step

@@ -150,7 +150,7 @@
         const me = `<b>${esc(names[s.at])}</b>`;
         const T = s.last === 'write' ? ['The new block is local', `Block ${LET[s.b.length - 1]} was written on ${me}, where the VM runs. Its second copy went to another node for protection.`]
           : s.last === 'move' ? (far ? ['The VM moved, its data did not have to', `The VM works right away on ${me}. ${far === 1 ? 'One block has' : far + ' blocks have'} no copy here yet, so ${far === 1 ? 'it is' : 'they are'} read over the network. Read the data again to bring ${far === 1 ? 'it' : 'them'} closer.`] : ['The VM moved and its data is already here', `Every block has a copy on ${me}, so all reads are local.`])
-          : s.last === 'read' ? ['Data followed the VM', s.moved.length ? `${s.moved.length === 1 ? 'Block ' + LET[s.moved[0]] + ' now has a copy' : 'Blocks ' + list(s.moved.map((k) => LET[k])) + ' now have a copy'} on ${me}. In a real cluster only data that is read often moves, and it happens in the background.` : 'All the data was already local, so nothing had to move.']
+          : s.last === 'read' ? ['Data followed the VM', s.moved.length ? `${s.moved.length === 1 ? 'Block ' + LET[s.moved[0]] + ' now has a copy' : 'Blocks ' + list(s.moved.map((k) => LET[k])) + ' now have a copy'} on ${me}. In a real cluster only the data that the VM reads is moved. The rest stays where it is.` : 'All the data was already local, so nothing had to move.']
           : ['The data sits next to the VM', `Every block of this VM has one copy on ${me} and one on another node. Write more data or move the VM.`];
         return { svg: sc.wrap(g, 22), btns: btn('write', 'Write new data', { on: 1, off: s.b.length >= 6 }) + range(3).filter((i) => i !== s.at).map((i) => btn('move:' + i, 'Move the VM to ' + names[i])).join('') + btn('read', 'Read the data again', { off: !far }), tone: far ? 'warn' : 'ok', word: far ? 'Some reads are remote' : 'All reads are local', title: T[0], say: T[1],
           stats: [['Blocks with a local copy', local + ' of ' + s.b.length, 'On ' + names[s.at]], ['Read over the network', String(far), far ? 'Works, with a network hop' : 'None']] };
@@ -273,7 +273,7 @@
       } },
 
     { id: 'fnd', name: 'Foundation', cue: 'Build a cluster in four steps', steps: 4,
-      text: 'The imaging tool that installs AHV and AOS on new nodes and creates the cluster. It uses the IPMI network to reach the nodes.',
+      text: 'The imaging tool that installs AHV and AOS on new nodes and creates the cluster. For nodes with nothing installed, it uses the IPMI network to reach them.',
       go: ['rack', 'Nodes, rack and cabling'],
       init: () => ({ i: 0 }),
       act: (s, a, v) => { if (a === 'step') s.i = Math.max(0, Math.min(3, Number(v))); },
@@ -291,8 +291,8 @@
         sc.lift = 0;
         g += sc.box(FX, -10, 0, 16, 8, 8, 'm-oob' + (live ? ' hl' : '')) + sc.stack(FX, -2, 1, 16, 6.4, 'Foundation', ['Installs AHV and AOS'], 't-on');
         const T = [['The nodes are racked and cabled', 'Three nodes have power, data cables and an IPMI cable. The IPMI port works even when the server has no operating system.'],
-          ['Foundation reaches the nodes', 'Foundation signs in to the IPMI port of each node. From there it can power the node on and start the installation, with nobody at the rack.'],
-          ['Every node is imaged', 'Foundation installs AHV and the CVM with AOS on all nodes at the same time, and sets their host names and IP addresses.'],
+          ['Foundation reaches the nodes', 'This example uses the Foundation VM and nodes with nothing installed, so Foundation signs in to the IPMI port of each node and starts the installation from there. It must also reach the AHV and CVM network. Nodes that arrive with AHV can be found over the network and imaged from a CVM.'],
+          ['Every node is imaged', 'The Foundation VM installs AHV and the CVM with AOS on all nodes at the same time, and sets their host names and IP addresses. Foundation on a CVM images one node first, and that node images the others.'],
           ['The cluster is created', 'The CVMs form one cluster and their drives become one storage pool. Foundation is finished, and you continue in Prism.']][s.i];
         return { svg: sc.wrap(g, 22), short: ['Rack and cable', 'Connect', 'Install', 'Create cluster'], tone: 'info', title: T[0], say: T[1], stats: [] };
       } },
@@ -315,9 +315,9 @@
           if (now) g += sc.box(nx(i) + 7, 3.6, H, 7.2, 4.8, 0.6, 'm-ctr hl') + sc.label(nx(i) + 7, 8.4, H + 0.6, 7.2, 4.8, 'Update', 'top', 't-face t-on', { max: 14, align: 'middle' });
         });
         sc.lift = 0;
-        const T = [['LCM takes inventory', 'LCM checks the software and firmware on every node, compares it with the available versions and lists the updates that work together.'],
-          null, null, null, ['The whole cluster is up to date', 'Every node was updated and no user VM was shut down. The same process covers AOS, AHV and firmware.']][s.i] ||
-          [names[cur] + ' is being updated', `The VMs of <b>${esc(names[cur])}</b> moved to <b>${esc(names[to])}</b> with live migration (outlined) and keep running. The node restarts if the update needs it, and LCM waits until it is healthy before it goes on. An update of AOS alone restarts only the CVM, so the VMs stay in place.`];
+        const T = [['LCM takes inventory', 'LCM checks the software and firmware on every node and lists the compatible versions for each component. Before an update starts, a precheck confirms that the cluster is healthy. If it fails, LCM stops and reports the reason.'],
+          null, null, null, ['The whole cluster is up to date', 'Every node was updated and no user VM was shut down. A VM that cannot move to another node, for example one with a GPU passed through to it, has to be shut down for AHV and firmware updates.']][s.i] ||
+          [names[cur] + ' is being updated', `The VMs of <b>${esc(names[cur])}</b> moved to <b>${esc(names[to])}</b> with live migration (outlined) and keep running. The node restarts if the update needs it, and LCM waits until the node is back and the data is fully protected before it goes on. An update of AOS alone restarts only the CVM, so the VMs stay in place.`];
         return { svg: sc.wrap(g, 22), short: ['Inventory'].concat(names.slice(0, 3), 'Done'), tone: 'info', title: T[0], say: T[1],
           stats: [['Nodes updated', (s.i === 4 ? 3 : Math.max(0, s.i - 1)) + ' of 3', 'One at a time'], ['User VMs running', '6 of 6', 'No downtime']] };
       } }

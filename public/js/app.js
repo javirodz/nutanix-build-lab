@@ -507,23 +507,6 @@
 
   VIEWS.resources = function () {
     const c = clusterNums();
-    const hw = lab.hardware;
-    let h = '<div class="legend"><span><i style="background:var(--cvm)"></i>CVM</span><span><i style="background:var(--ipmi)"></i>Prism Central</span><span><i style="background:var(--vm)"></i>User VMs</span><span><i style="background:var(--bad)"></i>Over physical</span></div><div class="hosts">';
-    lab.nodes.forEach((nd) => {
-      const u = hostUse(nd.id);
-      const down = fail.nodes.has(nd.id);
-      const ram = hw.ramGB, cpu = cores();
-      const vT = u.vcpuCvm + u.vcpuPc + u.vcpuVm, rT = u.ramCvm + u.ramPc + u.ramVm;
-      const pct = (x, tot) => Math.max(0, Math.min(100, (x / tot) * 100));
-      const cpuScale = Math.max(cpu, vT);
-      h += `<div class="hostcard${down ? ' down' : ''}"><h4 data-type="node" data-id="${esc(nd.id)}">${esc(nd.name)} <small>${esc(nd.hostIp)}</small></h4>
-        <div class="barlbl"><span>vCPU vs ${cpu} cores</span><span>${vT} vCPU (${fmt(vT / cpu, 2)}:1)</span></div>
-        <div class="bar"><i class="c" style="width:${pct(u.vcpuCvm, cpuScale)}%"></i><i class="p" style="width:${pct(u.vcpuPc, cpuScale)}%"></i><i class="v" style="width:${pct(u.vcpuVm, cpuScale)}%"></i></div>
-        <div class="barlbl"><span>Memory</span><span>${fmt(rT, 0)} / ${fmt(ram, 0)} GB</span></div>
-        <div class="bar"><i class="c" style="width:${pct(u.ramCvm, Math.max(ram, rT))}%"></i><i class="p" style="width:${pct(u.ramPc, Math.max(ram, rT))}%"></i><i class="v" style="width:${pct(u.ramVm, Math.max(ram, rT))}%"></i>${rT > ram ? `<i class="x" style="width:${pct(rT - ram, rT)}%"></i>` : ''}</div>
-        <div class="barlbl"><span>${plural(vmsOn(nd.id).length + (pcOn(nd.id) ? 1 : 0), 'VM')}</span><span>${fmt(ram - rT, 0)} GB free</span></div></div>`;
-    });
-    h += '</div>';
     const haOk = c.ramWork <= c.haRam;
     const cards = `<div class="cards">
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Physical cores</div><div class="big">${c.coresTotal}</div><div class="lbl">${c.n} nodes x ${cores()}</div></div>
@@ -532,7 +515,8 @@
       <div class="card"><div class="lbl">Workload allocation</div><div class="big">${c.vcpuWork} vCPU</div><div class="lbl">${fmt(c.ramWork, 0)} GB memory incl. Prism Central</div></div>
       <div class="card ${haOk ? 'ok' : 'bad'}"><div class="lbl">HA check (N+${ft()})</div><div class="big">${haOk ? 'Pass' : 'Fail'}</div><div class="lbl">${fmt(c.ramWork, 0)} GB needed, ${fmt(c.haRam, 0)} GB left after losing ${ft()} node${ft() > 1 ? 's' : ''}</div></div>
     </div>`;
-    return head('Resources view', 'Compute and memory per host. Each host runs one CVM with reserved memory. User VM memory is not overcommitted in this model, so the HA check compares total workload memory against what remains after the largest tolerated failure. Hypervisor overhead is not modeled.') + h + cards;
+    return head('Compute and memory', 'What each host has and what is assigned on it. Each host runs one CVM with reserved memory. User VM memory is not overcommitted in this model, so the HA check compares total workload memory against what remains after the largest tolerated failure. Hypervisor overhead is not modeled. Click any block to edit it.') +
+      window.NBL_ISO.resources(Object.assign(isoCtx(), { sel, fmt, hostUse, cores: cores(), stats: cards }));
   };
 
   VIEWS.vms = function () {
