@@ -507,13 +507,17 @@
 
   VIEWS.resources = function () {
     const c = clusterNums();
-    const haOk = c.ramWork <= c.haRam;
+    const lost = ft() + ' node' + (ft() > 1 ? 's' : '');
+    // [card class, result, reason]: with no nodes there is nothing to check, and with too few none is left to restart VMs
+    const ha = !c.n ? ['', 'No nodes yet', 'Add nodes to run this check']
+      : c.n <= ft() ? ['bad', 'Fail', `No node is left to restart VMs after losing ${lost}`]
+      : [c.ramWork <= c.haRam ? 'ok' : 'bad', c.ramWork <= c.haRam ? 'Pass' : 'Fail', `${fmt(c.ramWork, 0)} GB needed, ${fmt(c.haRam, 0)} GB left after losing ${lost}`];
     const cards = `<div class="cards">
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Physical cores</div><div class="big">${c.coresTotal}</div><div class="lbl">${c.n} nodes x ${cores()}</div></div>
       <div class="card obj" data-type="hardware" data-id="hw"><div class="lbl">Physical memory</div><div class="big">${fmt(c.ramTotal / 1024, 2)} TB</div><div class="lbl">${fmt(c.ramTotal, 0)} GB</div></div>
       <div class="card obj" data-type="cvmcfg" data-id="cvm"><div class="lbl">CVM reservation</div><div class="big">${fmt(c.ramCvm, 0)} GB</div><div class="lbl">${lab.cvm.vcpu} vCPU / ${lab.cvm.ramGB} GB per node (example)</div></div>
       <div class="card"><div class="lbl">Workload allocation</div><div class="big">${c.vcpuWork} vCPU</div><div class="lbl">${fmt(c.ramWork, 0)} GB memory incl. Prism Central</div></div>
-      <div class="card ${haOk ? 'ok' : 'bad'}"><div class="lbl">HA check (N+${ft()})</div><div class="big">${haOk ? 'Pass' : 'Fail'}</div><div class="lbl">${fmt(c.ramWork, 0)} GB needed, ${fmt(c.haRam, 0)} GB left after losing ${ft()} node${ft() > 1 ? 's' : ''}</div></div>
+      <div class="card ${ha[0]}"><div class="lbl">HA check (N+${ft()})</div><div class="big">${ha[1]}</div><div class="lbl">${ha[2]}</div></div>
     </div>`;
     return head('Compute and memory', 'What each host has and what is assigned on it. Each host runs one CVM with reserved memory. User VM memory is not overcommitted in this model, so the HA check compares total workload memory against what remains after the largest tolerated failure. Hypervisor overhead is not modeled. Click any block to edit it.') +
       window.NBL_ISO.resources(Object.assign(isoCtx(), { sel, fmt, hostUse, cores: cores(), stats: cards }));
